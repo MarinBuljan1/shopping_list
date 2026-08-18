@@ -1,24 +1,24 @@
 {
-    "short_name": "Ranks",
-    "name": "Ranking Lists",
+    "short_name": "PWA Template",
+    "name": "Yew PWA Template",
     "icons": [
       {
-        "src": "/icons/icon-192x192.png",
+        "src": "icons/icon-192x192.png",
         "type": "image/png",
         "sizes": "192x192"
       },
       {
-        "src": "/icons/icon-512x512.png",
+        "src": "icons/icon-512x512.png",
         "type": "image/png",
         "sizes": "512x512"
       },
       {
-        "src": "/icons/icon-1024x1024.png",
+        "src": "icons/icon-1024x1024.png",
         "type": "image/png",
         "sizes": "1024x1024"
       }
     ],
-    "start_url": "/",
+    "start_url": ".",
     "display": "standalone",
     "background_color": "#ffffff",
     "theme_color": "#000000"

@@ -1,8 +1,12 @@
-To deploy live:
-run local server with "watch.bat"
-ensure service worker in index.html is uncommented out
-run ngrok with "ngrok start my-static-domain"
-connect to "https://anchovy-relaxing-gnat.ngrok-free.app/" by opening B to Z app
+Development:
+run "watch.bat"
 
-To run test:
+Validation:
+run "cargo fmt --check"
+run "cargo check"
 run "cargo test"
+run "cargo clippy --all-targets --all-features"
+
+Deployment:
+run "build_and_sync.bat"
+review and commit the generated "docs" directory

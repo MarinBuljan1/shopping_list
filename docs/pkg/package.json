@@ -1,0 +1,16 @@
+{
+  "name": "pwa_template",
+  "type": "module",
+  "description": "A reusable Yew progressive web app template",
+  "version": "0.1.0",
+  "files": [
+    "pwa_template_bg.wasm",
+    "pwa_template.js",
+    "pwa_template.d.ts"
+  ],
+  "main": "pwa_template.js",
+  "types": "pwa_template.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

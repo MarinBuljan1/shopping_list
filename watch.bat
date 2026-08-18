@@ -3,53 +3,66 @@ setlocal
 
 pushd "%~dp0"
 
+set "BUILD_AND_SYNC=%CD%\build_and_sync.bat"
+set "WATCH_RC=0"
+
+call :RequireCommand cargo
+if errorlevel 1 goto :SETUP_FAILED
+call :RequireCommand wasm-pack
+if errorlevel 1 goto :SETUP_FAILED
+call :RequireCommand sass
+if errorlevel 1 goto :SETUP_FAILED
+call :RequireCommand browser-sync
+if errorlevel 1 goto :SETUP_FAILED
+
+cargo watch --version >nul 2>&1
+if errorlevel 1 (
+    echo Required Cargo subcommand "cargo watch" was not found.
+    echo Install it with: cargo install cargo-watch
+    goto :SETUP_FAILED
+)
+
+echo Compiling Sass...
+sass --no-source-map static/style.scss static/style.css
+if errorlevel 1 (
+    echo Sass compilation failed. Aborting watch setup.
+    goto :SETUP_FAILED
+)
+
+echo Running initial build and docs sync...
+call "%BUILD_AND_SYNC%"
+if errorlevel 1 (
+    echo Initial build failed. Aborting watch setup.
+    goto :SETUP_FAILED
+)
+
 :: Watch and recompile SCSS in the background
-start "SASS Watch" sass --watch static/style.scss:static/style.css
+start "Sass Watch" cmd /c sass --watch --no-source-map static/style.scss:static/style.css
 
-:: Watch and rebuild the Yew project
-start "Cargo Watch" cargo watch -w src -s "wasm-pack build --target web"
+:: Watch and rebuild the Yew project, syncing docs afterward
+start "Cargo Watch" cargo watch -w src -w Cargo.toml -s "build_and_sync.bat"
 
-:: Serve the files and enable live reload
-start "Browser Sync" browser-sync start --server --files "static/*.css, pkg/*" --startPath index.html
+:: Watch for asset and static changes to keep docs in sync
+start "Docs Sync" cargo watch -w static -w icons -w assets -w index.html -w manifest.json -s "sync_docs.bat"
+
+:: Serve generated deployment files so local preview matches GitHub Pages
+start "Browser Sync" cmd /c browser-sync start --server docs --files "docs/static/*.css, docs/pkg/*, docs/assets/*.json, docs/index.html, docs/manifest.json" --startPath index.html
 
 echo.
-echo Preparing docs build...
-set "DOCS_DIR=%CD%\docs"
-
-if not exist "%DOCS_DIR%" (
-    mkdir "%DOCS_DIR%"
-)
-
-call wasm-pack build --target web --out-dir "%DOCS_DIR%\pkg"
-if errorlevel 1 (
-    echo Failed to build WebAssembly package for docs output.
-    goto :END
-)
-
-copy /Y index.html "%DOCS_DIR%\index.html" >nul
-copy /Y manifest.json "%DOCS_DIR%\manifest.json" >nul
-
-if exist service-worker.js (
-    copy /Y service-worker.js "%DOCS_DIR%\service-worker.js" >nul
-)
-
-call :SyncDir static "%DOCS_DIR%\static"
-call :SyncDir icons "%DOCS_DIR%\icons"
-
-echo Docs output ready at "%DOCS_DIR%".
+echo Watchers started. Docs output will stay in sync while this script is running.
 goto :END
 
-:SyncDir
-if not exist "%~1" (
-    echo Skipping missing source "%~1".
-    exit /b 0
-)
-robocopy "%~1" "%~2" /MIR >nul
-if errorlevel 8 (
-    echo Failed to copy "%~1" to "%~2".
-)
-exit /b 0
+:SETUP_FAILED
+set "WATCH_RC=1"
 
 :END
 popd
-endlocal
+endlocal & exit /b %WATCH_RC%
+
+:RequireCommand
+%~1 --version >nul 2>&1
+if errorlevel 1 (
+    echo Required command "%~1" was not found on PATH.
+    exit /b 1
+)
+exit /b 0

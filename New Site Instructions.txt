@@ -1,16 +1,13 @@
-change icons
-add service worker back into html when ready:
-      <script>
-        if ('serviceWorker' in navigator) {
-          window.addEventListener('load', function() {
-            navigator.serviceWorker.register('service-worker.js').then(function(registration) {
-              console.log('ServiceWorker registration successful with scope: ', registration.scope);
-            }, function(err) {
-              console.log('ServiceWorker registration failed: ', err);
-            });
-          });
-        }
-      </script>
-launch watch.bat to reset everything
-create new repository for git
-adjust manifest.json name and index title
+New app checklist:
+1. Create a new Git repository.
+2. Change the package name and description in Cargo.toml.
+3. Update the generated JavaScript filename imported by index.html to match the package name.
+4. Change the page title in index.html.
+5. Change the name, short name, colors, and icons in manifest.json.
+6. Replace the files in icons with app-specific 192, 512, and 1024 pixel PNG icons.
+7. Add only the dependencies required by the app.
+8. Run watch.bat and verify the site served from docs.
+9. Run the validation commands in README.md.
+10. Review and commit the generated docs directory.
+
+Offline support is intentionally not part of the base template. Add a service worker only when the app has a defined cache-update and offline-fallback strategy.
