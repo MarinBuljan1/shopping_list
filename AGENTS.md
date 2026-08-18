@@ -1,160 +1,158 @@
-# Rust Project Development Rules
+# Yew PWA Development Rules
 
-Follow these rules when writing or modifying this Rust project.
+Follow these rules when writing or modifying this project.
 
-## General priorities
+## Project Context
 
-1. Prefer clear, boring, explicit Rust over clever, overly concise, or highly abstract Rust.
-2. Optimise for code that can be understood locally without tracing through many files or abstraction layers.
-3. Do not refactor unrelated code while implementing a feature.
-4. Follow the existing project conventions unless they conflict with correctness or these rules.
-5. Keep implementations as simple as the current requirements allow. Do not design speculative flexibility for imagined future requirements.
+- This repository is a reusable template for small personal progressive web apps.
+- The application is a client-side Yew app compiled to WebAssembly with `wasm-pack`.
+- GitHub Pages serves the generated `docs` directory.
+- Development happens in root source files; `docs` contains generated deployment output.
 
-## Functions and control flow
+## General Priorities
 
-6. Each function should perform one coherent task at one consistent level of abstraction.
-7. Prefer functions under approximately 30 lines. Review functions over 40 lines for possible decomposition, but never split a function solely to satisfy a line limit.
-8. Extract a function only when doing so names a meaningful concept, hides real complexity, separates a side effect, enables useful testing, reduces nesting, or supports genuine reuse.
-9. Do not create trivial pass-through wrapper functions.
-10. High-level workflow functions should read as a clear sequence of meaningful operations.
-11. Prefer guard clauses, `?`, and early returns over deeply nested conditionals.
-12. Avoid more than three levels of nesting where practical.
-13. Use `match` when the alternatives are important to understanding the behaviour. Do not replace a clear `match` with obscure combinators merely to reduce line count.
-14. Use iterator chains for simple, readable transformations. Break long or nested iterator chains into named intermediate values or ordinary loops.
+- Prefer clear, explicit Rust over clever, overly concise, or highly abstract code.
+- Optimize for code that can be understood locally without tracing through unnecessary layers.
+- Make only changes required by the current task and preserve unrelated user changes.
+- Follow existing project conventions unless they conflict with correctness or these rules.
+- Keep implementations as simple as current requirements allow; avoid speculative flexibility.
 
-## Naming and code organisation
+## Source and Generated Files
 
-15. Use descriptive names for functions, variables, types, enum variants, modules, and fields.
-16. Avoid unexplained abbreviations and vague names such as `data`, `item`, `manager`, `helper`, `util`, `handler`, or `process` when a more precise name is available.
-17. Function names must reveal significant side effects.
-18. Keep modules focused on one domain concept or closely related responsibility.
-19. Avoid files that mix business logic, database operations, HTTP handling, formatting, and unrelated utilities.
-20. Do not create architectural layers that only forward calls without adding meaning, policy, transformation, or isolation.
+- Treat root files as the source of truth and `docs` as generated GitHub Pages output.
+- Do not edit files in `pkg` or `docs` manually; regenerate them with `build_and_sync.bat`.
+- Keep local certificates, private keys, editor state, and machine-specific configuration out of Git.
+- Never embed secrets, private API keys, passwords, or privileged credentials in client code or generated files.
+- Keep source code separate from generated WebAssembly, JavaScript, CSS, and deployment artifacts.
+- Commit `Cargo.lock` for applications, but update it through Cargo rather than editing it manually.
+- Resolve batch-script paths relative to `%~dp0` and quote paths that may contain spaces.
+- Make build scripts fail fast and preserve exit codes when build, copy, or synchronization commands fail.
+- Keep a non-watching build command that runs reproducibly without launching servers or persistent windows.
 
-## Rust types and domain modelling
+## Functions and Control Flow
 
-21. Use structs and enums to represent meaningful domain concepts.
-22. Prefer domain-specific types and newtypes over passing primitive strings, integers, or UUIDs everywhere.
-23. Use enums instead of multiple booleans when representing states, modes, or alternatives.
-24. Design types so that invalid states are difficult to construct where doing so remains reasonably simple.
-25. Keep struct fields private unless external access is genuinely required.
-26. Add constructors or validated conversion functions when a type has invariants.
-27. Do not create a type merely to wrap another type unless the wrapper adds meaning, validation, safety, or a useful interface.
+- Each function should perform one coherent task at one consistent level of abstraction.
+- Review functions over roughly 40 lines for possible decomposition, but do not treat length as a hard limit.
+- Extract a function only when it names a meaningful concept, hides complexity, separates a side effect, enables testing, reduces nesting, or provides genuine reuse.
+- Do not create trivial pass-through wrappers; high-level workflows should read from top to bottom as meaningful steps.
+- Prefer guard clauses, early returns, and `?` over deeply nested conditionals.
+- Use `match` when alternatives matter to understanding behavior.
+- Keep iterator chains simple; use named intermediate values or ordinary loops when they improve readability.
 
-## Ownership, borrowing, and cloning
+## Naming and Organization
 
-28. Prefer straightforward ownership over complicated borrowing.
-29. Borrow values when the ownership relationship is simple and local.
-30. Do not introduce complex explicit lifetimes solely to avoid inexpensive clones.
-31. Small or infrequently cloned values may be cloned when it materially simplifies ownership, asynchronous code, or interfaces.
-32. Do not use cloning to conceal poor ownership design or clone large values without considering the cost.
-33. Avoid unnecessary shared mutable state.
-34. Keep mutation local and obvious. Prefer constructing new values over mutating data across distant parts of the program.
-35. Do not use `Rc<RefCell<_>>`, `Arc<Mutex<_>>`, or similar shared-state tools unless shared ownership or mutation is genuinely required.
-36. When shared state is required, keep its scope narrow and document the concurrency assumptions.
+- Use descriptive domain names for functions, variables, types, enum variants, modules, and fields.
+- Avoid vague names such as `data`, `manager`, `helper`, or `process`; short local names are acceptable when context makes them obvious.
+- Function names must reveal important side effects.
+- Keep modules focused on one domain concept or closely related responsibility.
+- Avoid allowing a module to accumulate UI rendering, business rules, browser storage, networking, and unrelated utilities; separate responsibilities when the module becomes difficult to understand locally.
+- Do not introduce layers that merely forward calls without adding meaning, policy, transformation, or isolation.
 
-## Parameters and return values
+## Domain Modeling
 
-37. Prefer no more than four function parameters.
-38. When several parameters form one coherent concept, group them into a clearly named struct.
-39. Do not hide unrelated parameters inside vague `Context`, `Options`, or `Config` structures.
-40. Avoid positional boolean parameters. Use enums, named configuration fields, or separate functions.
-41. Give every function a clear and consistent return type.
-42. Use `Option<T>` only when absence is an expected and meaningful result.
-43. Use `Result<T, E>` when an operation can fail in a way the caller should handle.
-44. Do not return inconsistent representations of success, absence, and failure.
+- Use structs and enums when they make domain concepts and states clearer.
+- Use enums instead of combinations of booleans when representing states, modes, or alternatives.
+- Make invalid states difficult to construct when doing so remains reasonably simple.
+- Keep fields private and add validated construction when a type has invariants.
+- Do not create wrapper types unless they add meaning, validation, safety, or a useful interface.
 
-## Error handling
+## Ownership, State, and Mutation
 
-45. Do not use `unwrap()` or `expect()` in production paths unless the invariant is genuinely guaranteed and documented.
-46. `expect()` messages must explain the violated invariant rather than merely saying that an operation failed.
-47. Prefer propagating errors with `?` when the current function cannot add useful handling.
-48. Add context to errors at boundaries where it helps identify which operation failed.
-49. Prefer typed domain errors in core logic when callers need to distinguish failure cases.
-50. Broad application-level error types are acceptable at outer boundaries when detailed matching is unnecessary.
-51. Do not use plain strings as structured errors when meaningful error variants are appropriate.
-52. Do not silently discard errors.
-53. Logging an error does not count as handling it unless continuing is intentional and safe.
-54. Clearly document retry, fallback, partial-success, and failure behaviour.
+- Prefer straightforward ownership over complicated borrowing or explicit lifetimes.
+- Borrow values when the ownership relationship is simple and local.
+- Inexpensive clones are acceptable when they materially simplify Yew callbacks or asynchronous ownership.
+- Do not clone large values merely to avoid designing ownership clearly.
+- Keep mutation local and obvious; avoid shared mutable state unless the UI genuinely requires it.
+- Do not introduce `Rc<RefCell<_>>`, `Arc<Mutex<_>>`, or similar tools without a genuine shared-ownership need.
 
-## Traits, generics, and abstractions
+## Interfaces and Errors
 
-55. Prefer concrete types until multiple real implementations or a genuine testing boundary justifies abstraction.
-56. Do not introduce a trait for a type that has only one implementation unless the trait provides a clear architectural benefit.
-57. Keep traits small and centred on one coherent capability.
-58. Avoid large “god traits” that combine unrelated operations.
-59. Avoid generic code when concrete code is simpler and sufficient.
-60. Keep generic bounds narrow and close to where they are needed.
-61. Avoid deeply nested generic types and complicated trait bounds unless the problem genuinely requires them.
-62. Do not use macros when a function, type, or small amount of repetition would be clearer.
-63. Do not imitate class-heavy architecture from Java, C#, or similar languages. Use Rust modules, functions, structs, enums, and traits only where they add clear value.
-64. Do not introduce factories, registries, dependency-injection frameworks, or plugin systems before the project has real cases that require them.
+- Prefer no more than four function parameters when practical; group values only when they form one coherent concept.
+- Avoid positional boolean parameters and vague `Context`, `Options`, or `Config` structures.
+- Use `Option<T>` for meaningful absence and `Result<T, E>` for failures callers should handle.
+- Do not use `unwrap()` or `expect()` in production paths unless the invariant is guaranteed.
+- An `expect()` message must explain the violated invariant, not merely repeat that an operation failed.
+- Add useful context at parsing, storage, networking, initialization, and other external boundaries.
+- Use typed errors when callers need to distinguish failure cases; do not silently discard errors.
+- Logging an error is not handling it unless continuing is intentional and safe.
+- Document retry, fallback, partial-success, and failure behavior when it affects users or callers.
 
-## Side effects and boundaries
+## Abstractions and Unsafe Code
 
-65. Separate pure calculations and business rules from database, filesystem, network, clock, randomness, and user-interface operations.
-66. Keep external side effects near clear application or infrastructure boundaries.
-67. Pass external dependencies explicitly when doing so improves testing and clarity.
-68. Do not create a trait abstraction around every dependency automatically.
-69. Make transaction boundaries, network calls, database writes, and spawned tasks visible in the surrounding code.
-70. Avoid functions whose names suggest reading but which also modify state.
+- Prefer concrete types until multiple real implementations or a genuine testing boundary justifies abstraction.
+- Keep traits small and do not introduce one for a single implementation without a clear benefit.
+- Avoid deeply nested generic types and complicated trait bounds unless the problem requires them.
+- Do not use macros, factories, registries, or dependency-injection frameworks when simpler Rust is sufficient.
+- Do not introduce `unsafe` unless the task cannot reasonably be completed with safe Rust.
+- If `unsafe` is unavoidable, keep it small, document its invariants, and test the boundary.
 
-## Async and concurrency
+## Yew and Browser Code
 
-71. Use asynchronous code only for operations that benefit from it, primarily I/O.
-72. Do not hold mutex or read/write-lock guards across `.await` unless it is demonstrably safe and necessary.
-73. Avoid spawning detached tasks without a clear owner, cancellation strategy, and error-handling plan.
-74. Make task lifecycle and shutdown behaviour explicit.
-75. Avoid unnecessary `Arc` usage. Use it only when values genuinely require shared ownership across tasks or threads.
-76. Prefer message passing or isolated ownership where it is simpler than shared mutable state.
-77. Document ordering, cancellation, retry, and concurrency assumptions when they affect correctness.
+- Keep components focused on one screen, visible region, or interaction.
+- Keep business rules in ordinary Rust functions that can be tested without rendering the UI.
+- Use Yew state only for values that affect rendering or interaction.
+- Call hooks only at the top level of function components or custom hooks, and never conditionally.
+- Do not store values in component state when they can be derived clearly from existing state or properties.
+- Use stable domain identifiers as keys when rendering dynamic lists.
+- Represent asynchronous UI state with an enum such as `Idle`, `Loading`, `Loaded`, and `Failed` rather than overlapping booleans.
+- Keep callbacks focused on one user action and avoid capturing more state than they need.
+- Keep browser APIs, storage, networking, clocks, and JavaScript interop at clear boundaries.
+- Treat URL parameters, imported files, browser storage, network responses, and user-entered content as untrusted input.
+- Avoid rendering unchecked HTML; sanitize externally supplied HTML before displaying it.
+- Do not log sensitive or personally identifying user data.
+- Prefer semantic HTML and accessible controls with labels, keyboard behavior, and visible focus states.
+- Ensure important interactions do not depend solely on pointer or touch input.
+- Treat browser storage formats as persistent schemas and migrate them when their shape changes.
+- Handle unavailable, malformed, or outdated stored values without panicking.
+- Make asynchronous task ownership, cancellation, and error handling clear when tasks can outlive a callback.
 
-## Unsafe code
+## Sass and Styling
 
-78. Do not introduce `unsafe` unless the task genuinely cannot be solved suitably with safe Rust.
-79. Keep every unsafe block as small as possible.
-80. Wrap unsafe implementation details behind a safe interface.
-81. Document the safety invariants immediately beside every unsafe block.
-82. Explain why the invariants hold and who is responsible for maintaining them.
-83. Add focused tests around unsafe boundaries.
-84. Do not expand an existing unsafe area without a clear reason.
+- Write source styles in `static/style.scss`; do not edit generated CSS directly.
+- Organize Sass by component or visible page region.
+- Use nesting only when selectors share a real structural relationship.
+- Keep selector nesting shallow, normally no more than three levels, and do not reproduce the entire DOM tree.
+- Keep state selectors such as `:hover`, `:focus-visible`, and modifier classes beside their component.
+- Extract repeated colors, spacing, and sizing into clearly named variables after repetition is established.
+- Prefer reusable classes over element IDs and overly specific selectors.
+- Keep mobile layouts, larger text, focus, disabled, loading, error, and empty states understandable.
 
-## Comments and documentation
+## PWA and GitHub Pages
 
-85. Comments should explain why code exists, which constraint it satisfies, or why an apparently simpler approach is unsuitable.
-86. Do not write comments that merely restate the code.
-87. Document public APIs and important domain types.
-88. Document panics, safety requirements, important errors, and non-obvious side effects.
-89. Keep documentation concise and update it whenever behaviour changes.
-90. Record surprising external-system behaviour, compatibility workarounds, and important business rules near the affected code.
+- Keep app paths relative because GitHub Pages may host the app below a repository path.
+- If client-side routing is introduced, test direct navigation and refreshes under the GitHub Pages repository path.
+- Keep app title, manifest identity, theme colors, icons, and Cargo metadata accurate.
+- Do not add a service worker without an explicit cache-update strategy.
+- When offline support is enabled, test first load, refresh, upgrade, cache invalidation, and offline fallback behavior.
+- Do not cache non-GET requests or development-tool requests.
+- Ensure failed network requests cannot overwrite valid cached or locally stored user data.
+
+## Dependencies and Documentation
+
+- Prefer the standard library and existing dependencies when they solve the problem clearly.
+- Add crates only for current functionality and explain why each new dependency is needed.
+- Remove stale template dependencies and keep `Cargo.toml` metadata accurate.
+- Write comments that explain why a decision exists rather than restating the code.
+- Document public APIs, important domain types, invariants, errors, and non-obvious side effects.
+- Record browser workarounds, storage formats, and important business rules near the affected code.
 
 ## Testing
 
-91. Keep pure business logic independently testable.
-92. Test observable behaviour rather than private implementation details.
-93. Add tests for normal cases, boundaries, expected failures, and previously discovered bugs.
-94. Use integration tests for important behaviour across module or application boundaries.
-95. Do not introduce excessive mocking when a simple fake, in-memory implementation, or direct test is clearer.
-96. Test error variants and state transitions when they are part of the function’s contract.
+- Keep pure business logic independently testable.
+- Test observable behavior rather than private implementation details.
+- Cover normal cases, boundaries, expected failures, important state transitions, and previously discovered bugs.
+- Prefer direct tests, small fakes, or in-memory implementations over excessive mocking.
+- Test storage parsing and migrations when persistent formats change.
+- Do not add tests that only duplicate compiler or type-system guarantees.
 
-## Tooling and quality checks
+## Validation and Completion
 
-97. The project uses `cargo watch` for continuous development. Prefer workflows compatible with it.
-98. Use `cargo check` for fast compile/type-check feedback while actively editing code.
-99. Use `cargo test` to verify behaviour after implementing or modifying functionality.
-100. Write or update tests when changing functionality so that `cargo test` reflects the expected behaviour.
-101. Format all Rust code with `cargo fmt`.
-102. Use `cargo clippy --all-targets --all-features` as a linting and readability check before considering work complete.
-103. Address relevant Clippy warnings. Do not silence Clippy warnings automatically; fix the cause or add a narrowly scoped allowance with a written reason.
-104. Keep compiler warnings enabled and do not introduce new warnings.
-105. Prefer dependencies from the standard library when they solve the problem clearly.
-106. Do not add a new crate without explaining why it is needed and checking whether the project already has an appropriate dependency.
-107. When suggesting development commands, prefer `cargo watch` patterns such as `cargo watch -x check` for fast feedback or `cargo watch -x test` for continuous test runs.
-
-## Before completing a change
-
-108. Review the resulting code for unnecessary abstractions, wrappers, clones, shared state, and indirection.
-109. Check that ownership and error behaviour can be understood from the relevant function signatures.
-110. Check that the main execution path can be followed without jumping through unnecessary files.
-111. Identify any function over 40 lines, module with mixed responsibilities, complicated lifetime, broad trait, or deeply generic signature and simplify it where practical.
-112. Summarise the files changed, the important design decisions, and any remaining risks.
+- Run `cargo fmt` after changing Rust code, then run `cargo fmt --check`, `cargo check`, and `cargo test` as relevant.
+- Run `cargo clippy --all-targets --all-features` before completing substantial Rust changes.
+- Address relevant Clippy warnings rather than automatically silencing them.
+- Run `wasm-pack build --target web` when changes can affect the browser build.
+- Run `build_and_sync.bat` before committing deployment output and confirm generated files match their sources.
+- Review the result for unnecessary abstractions, wrappers, clones, shared state, and indirection.
+- Confirm ownership, error behavior, side effects, and the main execution path are easy to understand.
+- Remove stale template references exposed by the change.
+- Summarize changed files, important decisions, validation results, and remaining risks.
