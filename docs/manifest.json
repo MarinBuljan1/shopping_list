@@ -1,6 +1,6 @@
 {
-    "short_name": "PWA Template",
-    "name": "Yew PWA Template",
+    "short_name": "Shopping",
+    "name": "Shopping List",
     "icons": [
       {
         "src": "icons/icon-192x192.png",
@@ -20,6 +20,6 @@
     ],
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#ffffff",
-    "theme_color": "#000000"
+    "background_color": "#f4f1e8",
+    "theme_color": "#24583a"
 }

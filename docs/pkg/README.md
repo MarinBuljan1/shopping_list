@@ -1,6 +1,17 @@
-# Yew PWA Template
+# Shopping List
 
-Reusable Windows-based starter for small Yew progressive web apps hosted from the `docs` directory on GitHub Pages.
+A lightweight mobile shopping list built with Rust and Yew, with generated deployment files hosted from `docs` on GitHub Pages.
+
+## Features
+
+- Maintain a reusable, custom-ordered catalog of shopping items.
+- Group items under draggable shop or aisle headings.
+- Select items and see the Shop tab update immediately in the same order.
+- Add a temporary note for a specific shopping trip.
+- Mark purchases and adjust expiry dates with a vertical swipe.
+- Finish a shop while retaining anything that was not purchased.
+- Track purchased items by expiry urgency and undo accidental removal.
+- Persist all list data locally in the browser without an account or server.
 
 ## Project Layout
 
@@ -43,4 +54,4 @@ Run `build_and_sync.bat` before committing deployment output.
 
 Never edit `pkg` or `docs` manually. Make changes to the root source files and regenerate them. The root `pkg` directory is ignored; the generated `docs` directory is committed for GitHub Pages.
 
-Offline caching is not included in the base template. Add a service worker only when an app has a defined cache-update and offline-fallback strategy.
+Offline caching is intentionally not included. Shopping data remains local to the browser and device where it was entered.

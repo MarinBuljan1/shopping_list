@@ -570,14 +570,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pwa_template"
-version = "0.1.0"
-dependencies = [
- "wasm-bindgen",
- "yew",
-]
-
-[[package]]
 name = "quote"
 version = "1.0.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -657,6 +649,19 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "shopping_list"
+version = "0.1.0"
+dependencies = [
+ "gloo-timers",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "web-sys",
+ "yew",
 ]
 
 [[package]]

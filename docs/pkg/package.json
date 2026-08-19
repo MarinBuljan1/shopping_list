@@ -1,15 +1,15 @@
 {
-  "name": "pwa_template",
+  "name": "shopping_list",
   "type": "module",
-  "description": "A reusable Yew progressive web app template",
+  "description": "A lightweight mobile shopping and expiry list",
   "version": "0.1.0",
   "files": [
-    "pwa_template_bg.wasm",
-    "pwa_template.js",
-    "pwa_template.d.ts"
+    "shopping_list_bg.wasm",
+    "shopping_list.js",
+    "shopping_list.d.ts"
   ],
-  "main": "pwa_template.js",
-  "types": "pwa_template.d.ts",
+  "main": "shopping_list.js",
+  "types": "shopping_list.d.ts",
   "sideEffects": [
     "./snippets/*"
   ]

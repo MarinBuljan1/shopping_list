@@ -50,11 +50,14 @@ start "Cargo Watch" cargo watch -w src -w Cargo.toml -s "build_and_sync.bat"
 :: Watch for asset and static changes to keep docs in sync
 start "Docs Sync" cargo watch -w static -w icons -w assets -w index.html -w manifest.json -s "sync_docs.bat"
 
-:: Serve generated deployment files so local preview matches GitHub Pages
-start "Browser Sync" cmd /c browser-sync start --server docs --files "docs/static/*.css, docs/pkg/*, docs/assets/*.json, docs/index.html, docs/manifest.json" --startPath index.html
-
 echo.
 echo Watchers started. Docs output will stay in sync while this script is running.
+echo Starting BrowserSync in this window...
+echo.
+
+:: Serve generated deployment files so local preview matches GitHub Pages
+call browser-sync start --server docs --files "docs/static/*.css, docs/pkg/*, docs/assets/*.json, docs/index.html, docs/manifest.json" --startPath index.html
+if errorlevel 1 goto :SETUP_FAILED
 goto :END
 
 :SETUP_FAILED

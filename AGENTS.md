@@ -4,7 +4,7 @@ Follow these rules when writing or modifying this project.
 
 ## Project Context
 
-- This repository is a reusable template for small personal progressive web apps.
+- This repository contains a lightweight personal shopping-list progressive web app.
 - The application is a client-side Yew app compiled to WebAssembly with `wasm-pack`.
 - GitHub Pages serves the generated `docs` directory.
 - Development happens in root source files; `docs` contains generated deployment output.
