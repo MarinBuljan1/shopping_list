@@ -49,7 +49,7 @@ pub fn shop_view(props: &ShopViewProps) -> Html {
                 </div>
             } else {
                 <div class="shop-list">{ for rows }</div>
-                <p class="gesture-tip">{ "Swipe directly on an expiry date to move it by more or fewer days." }</p>
+                <p class="gesture-tip">{ "Swipe up/down on an expiry date to change it." }</p>
             }
 
             if picked_count > 0 {

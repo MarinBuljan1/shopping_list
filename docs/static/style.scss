@@ -136,13 +136,13 @@ input:focus-visible {
     font-weight: 750;
     cursor: pointer;
 
-    &--primary {
+    &--quiet {
         background: $green;
         color: #fff;
         box-shadow: 0 6px 14px rgba($green, 0.2);
     }
 
-    &--quiet {
+    &--primary {
         background: $green-soft;
         color: $green;
     }

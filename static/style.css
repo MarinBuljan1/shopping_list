@@ -117,12 +117,12 @@ input:focus-visible {
   font-weight: 750;
   cursor: pointer;
 }
-.button--primary {
+.button--quiet {
   background: #24583a;
   color: #fff;
   box-shadow: 0 6px 14px rgba(36, 88, 58, 0.2);
 }
-.button--quiet {
+.button--primary {
   background: #dfeade;
   color: #24583a;
 }
