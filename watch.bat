@@ -41,18 +41,18 @@ if errorlevel 1 (
     goto :SETUP_FAILED
 )
 
-:: Watch and recompile SCSS in the background
-start "Sass Watch" cmd /c sass --watch --no-source-map static/style.scss:static/style.css
+:: Keep background watchers attached to this terminal so they stop together.
+start "" /b cmd /d /c "call sass --watch --no-source-map static/style.scss:static/style.css"
 
 :: Watch and rebuild the Yew project, syncing docs afterward
-start "Cargo Watch" cargo watch -w src -w Cargo.toml -s "build_and_sync.bat"
+start "" /b cargo watch --postpone -w src -w Cargo.toml -s "build_and_sync.bat"
 
 :: Watch for asset and static changes to keep docs in sync
-start "Docs Sync" cargo watch -w static -w icons -w assets -w index.html -w manifest.json -s "sync_docs.bat"
+start "" /b cargo watch --postpone -w static -w icons -w assets -w index.html -w manifest.json -s "sync_docs.bat"
 
 echo.
-echo Watchers started. Docs output will stay in sync while this script is running.
-echo Starting BrowserSync in this window...
+echo Watchers started in this terminal. Keep it open while developing.
+echo BrowserSync will print the localhost address below.
 echo.
 
 :: Serve generated deployment files so local preview matches GitHub Pages

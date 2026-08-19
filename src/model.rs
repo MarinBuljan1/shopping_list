@@ -126,10 +126,6 @@ pub enum AppAction {
         expiry_date: Option<DateValue>,
     },
     FinishShop(DateValue),
-    SetTrackedExpiry {
-        id: EntryId,
-        expiry_date: DateValue,
-    },
     UseExpiry(EntryId),
     RestoreExpiry,
     ClearUndo(EntryId),
@@ -243,11 +239,6 @@ impl AppState {
                 }
             }
             AppAction::FinishShop(today) => self.finish_shop(today),
-            AppAction::SetTrackedExpiry { id, expiry_date } => {
-                if let Some(item) = self.expiry_items.iter_mut().find(|item| item.id == id) {
-                    item.expiry_date = expiry_date;
-                }
-            }
             AppAction::UseExpiry(id) => self.use_expiry(id),
             AppAction::RestoreExpiry => self.restore_expiry(),
             AppAction::ClearUndo(id) => {

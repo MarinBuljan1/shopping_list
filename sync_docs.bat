@@ -68,21 +68,18 @@ exit /b 0
 set "SOURCE_DIR=%~1"
 set "TARGET_DIR=%~2"
 
-if exist "%TARGET_DIR%" (
-    rmdir /S /Q "%TARGET_DIR%"
-    if exist "%TARGET_DIR%" (
-        echo Failed to clean "%TARGET_DIR%".
-        exit /b 1
-    )
+if not exist "%TARGET_DIR%" (
+    mkdir "%TARGET_DIR%"
+    if errorlevel 1 exit /b 1
 )
 
-mkdir "%TARGET_DIR%"
-if errorlevel 1 exit /b 1
-
-robocopy "%SOURCE_DIR%" "%TARGET_DIR%" /E /XF .gitignore >nul
+robocopy "%SOURCE_DIR%" "%TARGET_DIR%" /MIR /XF .gitignore /R:3 /W:1 >nul
 set "RC=%ERRORLEVEL%"
 if %RC% GEQ 8 (
     echo Failed to copy deployable package files to "%TARGET_DIR%".
     exit /b %RC%
 )
+
+if exist "%TARGET_DIR%\.gitignore" del /Q "%TARGET_DIR%\.gitignore"
+if exist "%TARGET_DIR%\.gitignore" exit /b 1
 exit /b 0

@@ -1,6 +1,5 @@
 use yew::prelude::*;
 
-use super::date_swipe::DateSwipe;
 use crate::date::DateValue;
 use crate::model::{AppAction, AppState};
 
@@ -38,14 +37,6 @@ pub fn expiry_view(props: &ExpiryViewProps) -> Html {
                             let state = props.state.clone();
                             Callback::from(move |_| state.dispatch(AppAction::UseExpiry(item_id)))
                         };
-                        let on_date_change = {
-                            let state = props.state.clone();
-                            Callback::from(move |date: Option<DateValue>| {
-                                if let Some(expiry_date) = date {
-                                    state.dispatch(AppAction::SetTrackedExpiry { id: item_id, expiry_date });
-                                }
-                            })
-                        };
                         let days_remaining = item.expiry_date.days_since(today);
                         html! {
                             <article key={item.id} class={classes!("expiry-item", urgency_class(days_remaining))}>
@@ -56,7 +47,7 @@ pub fn expiry_view(props: &ExpiryViewProps) -> Html {
                                     <p class="expiry-item__name">{ &item.name }</p>
                                     <p class="expiry-item__status">{ remaining_label(days_remaining) }</p>
                                 </div>
-                                <DateSwipe date={Some(item.expiry_date)} {today} on_change={on_date_change} allow_past={true} />
+                                <time class="expiry-date">{ item.expiry_date.format() }</time>
                             </article>
                         }
                     }) }

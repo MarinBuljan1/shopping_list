@@ -1,22 +1,60 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use gloo_timers::callback::Interval;
 use wasm_bindgen::JsCast;
-use web_sys::{window, Element, HtmlInputElement, KeyboardEvent, PointerEvent};
+use web_sys::{
+    window, Element, HtmlInputElement, HtmlTextAreaElement, KeyboardEvent, PointerEvent,
+};
 use yew::prelude::*;
 
+use super::days_swipe::DaysSwipe;
 use crate::date::DateValue;
 use crate::model::{AppAction, AppState, EntryId, MovePlacement, PlanEntry};
+
+const AUTO_SCROLL_INTERVAL_MS: u32 = 32;
+const AUTO_SCROLL_EDGE_PX: f64 = 84.0;
+const BOTTOM_NAV_HEIGHT_PX: f64 = 76.0;
+const MIN_SCROLL_SPEED_PX: f64 = 3.0;
+const MAX_SCROLL_SPEED_PX: f64 = 16.0;
 
 #[derive(Properties, PartialEq)]
 pub struct PlanViewProps {
     pub state: UseReducerHandle<AppState>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum PlanEditor {
+    Note(EntryId),
+    Expiry(EntryId),
+}
+
+#[derive(Clone, Copy)]
+struct PointerPosition {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Clone)]
+struct DragSession {
+    active_id: Rc<RefCell<Option<EntryId>>>,
+    pointer: Rc<RefCell<Option<PointerPosition>>>,
+    last_move: Rc<RefCell<Option<(EntryId, MovePlacement)>>>,
+    auto_scroll: Rc<RefCell<Option<Interval>>>,
+    visible_id: UseStateHandle<Option<EntryId>>,
+}
+
 #[function_component(PlanView)]
 pub fn plan_view(props: &PlanViewProps) -> Html {
     let new_entry_name = use_state(String::new);
-    let dragged_id = use_mut_ref(|| None::<EntryId>);
+    let open_editor = use_state(|| None::<PlanEditor>);
+    let drag_session = DragSession {
+        active_id: use_mut_ref(|| None::<EntryId>),
+        pointer: use_mut_ref(|| None::<PointerPosition>),
+        last_move: use_mut_ref(|| None::<(EntryId, MovePlacement)>),
+        auto_scroll: use_mut_ref(|| None::<Interval>),
+        visible_id: use_state(|| None::<EntryId>),
+    };
     let today = DateValue::today();
 
     let on_new_entry_input = {
@@ -57,51 +95,30 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
 
     let on_drag_move = {
         let state = props.state.clone();
-        let dragged_id = dragged_id.clone();
+        let drag_session = drag_session.clone();
         Callback::from(move |event: PointerEvent| {
-            let Some(dragged_id) = *dragged_id.borrow() else {
+            let Some(dragged_id) = *drag_session.active_id.borrow() else {
                 return;
             };
             event.prevent_default();
-            let Some(document) = window().and_then(|window| window.document()) else {
-                return;
+            let pointer = PointerPosition {
+                x: f64::from(event.client_x()),
+                y: f64::from(event.client_y()),
             };
-            let Some(target) =
-                document.element_from_point(event.client_x() as f32, event.client_y() as f32)
-            else {
-                return;
-            };
-            let Ok(Some(row)) = target.closest("[data-entry-id]") else {
-                return;
-            };
-            let Some(target_id) = row
-                .get_attribute("data-entry-id")
-                .and_then(|value| value.parse::<EntryId>().ok())
-            else {
-                return;
-            };
-            if target_id == dragged_id {
-                return;
-            }
-            let bounds = row.get_bounding_client_rect();
-            let placement = if f64::from(event.client_y()) < bounds.top() + bounds.height() / 2.0 {
-                MovePlacement::Before
-            } else {
-                MovePlacement::After
-            };
-            state.dispatch(AppAction::MoveEntry {
-                dragged_id,
-                target_id,
-                placement,
-            });
+            *drag_session.pointer.borrow_mut() = Some(pointer);
+            reorder_entry_at_pointer(&state, &drag_session, dragged_id, pointer);
         })
     };
 
     let stop_drag = {
-        let dragged_id = dragged_id.clone();
+        let drag_session = drag_session.clone();
         Callback::from(move |event: PointerEvent| {
-            *dragged_id.borrow_mut() = None;
-            if let Some(element) = current_element(&event) {
+            drag_session.active_id.borrow_mut().take();
+            drag_session.pointer.borrow_mut().take();
+            drag_session.last_move.borrow_mut().take();
+            drag_session.auto_scroll.borrow_mut().take();
+            drag_session.visible_id.set(None);
+            if let Some(element) = event_element(&event, ".drag-handle") {
                 if element.has_pointer_capture(event.pointer_id()) {
                     let _ = element.release_pointer_capture(event.pointer_id());
                 }
@@ -145,9 +162,17 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
                 </div>
             } else {
                 <div class="plan-list">
-                    { for props.state.plan_entries.iter().map(|entry| render_entry(entry, props.state.clone(), today, dragged_id.clone(), on_drag_move.clone(), stop_drag.clone())) }
+                    { for props.state.plan_entries.iter().map(|entry| render_entry(
+                        entry,
+                        props.state.clone(),
+                        today,
+                        drag_session.clone(),
+                        open_editor.clone(),
+                        on_drag_move.clone(),
+                        stop_drag.clone(),
+                    )) }
                 </div>
-                <p class="gesture-tip">{ "Hold a drag handle and move it to reorder items or headings." }</p>
+                <p class="gesture-tip">{ "Hold a drag handle to reorder. The page scrolls when you reach an edge." }</p>
             }
         </section>
     }
@@ -157,21 +182,50 @@ fn render_entry(
     entry: &PlanEntry,
     state: UseReducerHandle<AppState>,
     today: DateValue,
-    dragged_id: Rc<RefCell<Option<EntryId>>>,
+    drag_session: DragSession,
+    open_editor: UseStateHandle<Option<PlanEditor>>,
     on_drag_move: Callback<PointerEvent>,
     stop_drag: Callback<PointerEvent>,
 ) -> Html {
     let id = entry.id();
+    let is_dragging = *drag_session.visible_id == Some(id);
     let on_drag_start = {
-        let dragged_id = dragged_id.clone();
+        let state = state.clone();
+        let drag_session = drag_session.clone();
         Callback::from(move |event: PointerEvent| {
             event.prevent_default();
-            let Some(element) = current_element(&event) else {
-                return;
+            let pointer = PointerPosition {
+                x: f64::from(event.client_x()),
+                y: f64::from(event.client_y()),
             };
-            if element.set_pointer_capture(event.pointer_id()).is_ok() {
-                *dragged_id.borrow_mut() = Some(id);
+            *drag_session.active_id.borrow_mut() = Some(id);
+            *drag_session.pointer.borrow_mut() = Some(pointer);
+            drag_session.last_move.borrow_mut().take();
+            drag_session.visible_id.set(Some(id));
+            if let Some(element) = event_element(&event, ".drag-handle") {
+                let _ = element.set_pointer_capture(event.pointer_id());
             }
+
+            drag_session.auto_scroll.borrow_mut().take();
+            let interval_session = drag_session.clone();
+            let interval_state = state.clone();
+            *drag_session.auto_scroll.borrow_mut() =
+                Some(Interval::new(AUTO_SCROLL_INTERVAL_MS, move || {
+                    let Some(active_id) = *interval_session.active_id.borrow() else {
+                        return;
+                    };
+                    let Some(pointer) = *interval_session.pointer.borrow() else {
+                        return;
+                    };
+                    if scroll_near_viewport_edge(pointer.y) {
+                        reorder_entry_at_pointer(
+                            &interval_state,
+                            &interval_session,
+                            active_id,
+                            pointer,
+                        );
+                    }
+                }));
         })
     };
     let on_drag_keydown = {
@@ -217,9 +271,9 @@ fn render_entry(
 
     match entry {
         PlanEntry::Heading { name, .. } => {
-            let on_name = rename_callback(state, id);
+            let on_name = rename_input_callback(state, id);
             html! {
-                <div key={id} class="plan-entry heading-entry" data-entry-id={id.to_string()}>
+                <div key={id} class={classes!("plan-entry", "heading-entry", is_dragging.then_some("is-dragging"))} data-entry-id={id.to_string()}>
                     { drag_handle }
                     <input class="heading-input" value={name.clone()} aria-label="Heading name" oninput={on_name} />
                     <button type="button" class="icon-button" aria-label="Delete heading" onclick={on_delete}>{ "×" }</button>
@@ -233,7 +287,7 @@ fn render_entry(
             note,
             ..
         } => {
-            let on_name = rename_callback(state.clone(), id);
+            let on_name = rename_textarea_callback(state.clone(), id);
             let on_needed = {
                 let state = state.clone();
                 Callback::from(move |event: Event| {
@@ -247,9 +301,7 @@ fn render_entry(
             };
             let on_expiry = {
                 let state = state.clone();
-                Callback::from(move |event: InputEvent| {
-                    let input: HtmlInputElement = event.target_unchecked_into();
-                    let days = input.value().parse::<u16>().ok();
+                Callback::from(move |days| {
                     state.dispatch(AppAction::SetDefaultExpiry { id, days, today });
                 })
             };
@@ -263,8 +315,24 @@ fn render_entry(
                     });
                 })
             };
+            let note_editor = PlanEditor::Note(id);
+            let expiry_editor = PlanEditor::Expiry(id);
+            let note_is_open = *open_editor == Some(note_editor);
+            let expiry_is_open = *open_editor == Some(expiry_editor);
+            let toggle_note = editor_toggle(open_editor.clone(), note_editor);
+            let toggle_expiry = editor_toggle(open_editor.clone(), expiry_editor);
+
             html! {
-                <article key={id} class={classes!("plan-entry", "item-entry", needed.then_some("is-needed"))} data-entry-id={id.to_string()}>
+                <article
+                    key={id}
+                    class={classes!(
+                        "plan-entry",
+                        "item-entry",
+                        needed.then_some("is-needed"),
+                        is_dragging.then_some("is-dragging"),
+                    )}
+                    data-entry-id={id.to_string()}
+                >
                     { drag_handle }
                     <label class="check-control check-control--plan">
                         <input type="checkbox" checked={*needed} onchange={on_needed} />
@@ -272,23 +340,14 @@ fn render_entry(
                         <span class="sr-only">{ format!("Include {name} in next shop") }</span>
                     </label>
                     <div class="item-entry__content">
-                        <input class="item-name-input" value={name.clone()} aria-label="Item name" oninput={on_name} />
-                        <div class="item-meta">
-                            <label class="expiry-preset">
-                                <span>{ "Expires in" }</span>
-                                <input
-                                    type="number"
-                                    min="0"
-                                    inputmode="numeric"
-                                    value={default_expiry_days.map(|days| days.to_string()).unwrap_or_default()}
-                                    placeholder="—"
-                                    aria-label={format!("Default expiry days for {name}")}
-                                    oninput={on_expiry}
-                                />
-                                <span>{ "days" }</span>
-                            </label>
-                        </div>
-                        if *needed {
+                        <textarea
+                            class="item-name-input"
+                            rows="1"
+                            value={name.clone()}
+                            aria-label="Item name"
+                            oninput={on_name}
+                        ></textarea>
+                        if *needed && note_is_open {
                             <input
                                 class="shop-note-input"
                                 type="text"
@@ -298,7 +357,32 @@ fn render_entry(
                                 oninput={on_note}
                             />
                         }
+                        if expiry_is_open {
+                            <DaysSwipe days={*default_expiry_days} on_change={on_expiry} />
+                        }
                     </div>
+                    <button
+                        type="button"
+                        class={classes!("item-action", "expiry-toggle", default_expiry_days.is_some().then_some("has-value"))}
+                        aria-label={format!("{} default expiry for {name}", if expiry_is_open { "Close" } else { "Edit" })}
+                        aria-expanded={expiry_is_open.to_string()}
+                        onclick={toggle_expiry}
+                    >
+                        <span aria-hidden="true">{ "◷" }</span>
+                    </button>
+                    if *needed {
+                        <button
+                            type="button"
+                            class={classes!("item-action", "note-toggle", (!note.is_empty()).then_some("has-value"))}
+                            aria-label={format!("{} note for {name}", if note_is_open { "Close" } else { "Edit" })}
+                            aria-expanded={note_is_open.to_string()}
+                            onclick={toggle_note}
+                        >
+                            <span aria-hidden="true">{ "✎" }</span>
+                        </button>
+                    } else {
+                        <span class="item-action-spacer"></span>
+                    }
                     <button type="button" class="icon-button" aria-label={format!("Delete {name}")} onclick={on_delete}>{ "×" }</button>
                 </article>
             }
@@ -306,7 +390,20 @@ fn render_entry(
     }
 }
 
-fn rename_callback(state: UseReducerHandle<AppState>, id: EntryId) -> Callback<InputEvent> {
+fn editor_toggle(
+    open_editor: UseStateHandle<Option<PlanEditor>>,
+    editor: PlanEditor,
+) -> Callback<MouseEvent> {
+    Callback::from(move |_| {
+        open_editor.set(if *open_editor == Some(editor) {
+            None
+        } else {
+            Some(editor)
+        });
+    })
+}
+
+fn rename_input_callback(state: UseReducerHandle<AppState>, id: EntryId) -> Callback<InputEvent> {
     Callback::from(move |event: InputEvent| {
         let input: HtmlInputElement = event.target_unchecked_into();
         state.dispatch(AppAction::RenameEntry {
@@ -316,6 +413,123 @@ fn rename_callback(state: UseReducerHandle<AppState>, id: EntryId) -> Callback<I
     })
 }
 
-fn current_element(event: &PointerEvent) -> Option<Element> {
-    event.current_target()?.dyn_into::<Element>().ok()
+fn rename_textarea_callback(
+    state: UseReducerHandle<AppState>,
+    id: EntryId,
+) -> Callback<InputEvent> {
+    Callback::from(move |event: InputEvent| {
+        let input: HtmlTextAreaElement = event.target_unchecked_into();
+        state.dispatch(AppAction::RenameEntry {
+            id,
+            name: input.value(),
+        });
+    })
+}
+
+fn reorder_entry_at_pointer(
+    state: &UseReducerHandle<AppState>,
+    drag_session: &DragSession,
+    dragged_id: EntryId,
+    pointer: PointerPosition,
+) {
+    let Some(document) = window().and_then(|window| window.document()) else {
+        return;
+    };
+    let Some(target) = document.element_from_point(pointer.x as f32, pointer.y as f32) else {
+        return;
+    };
+    let Ok(Some(row)) = target.closest("[data-entry-id]") else {
+        return;
+    };
+    let Some(target_id) = row
+        .get_attribute("data-entry-id")
+        .and_then(|value| value.parse::<EntryId>().ok())
+    else {
+        return;
+    };
+    if target_id == dragged_id {
+        drag_session.last_move.borrow_mut().take();
+        return;
+    }
+
+    let bounds = row.get_bounding_client_rect();
+    let placement = if pointer.y < bounds.top() + bounds.height() / 2.0 {
+        MovePlacement::Before
+    } else {
+        MovePlacement::After
+    };
+    if *drag_session.last_move.borrow() == Some((target_id, placement)) {
+        return;
+    }
+    *drag_session.last_move.borrow_mut() = Some((target_id, placement));
+    state.dispatch(AppAction::MoveEntry {
+        dragged_id,
+        target_id,
+        placement,
+    });
+}
+
+fn scroll_near_viewport_edge(pointer_y: f64) -> bool {
+    let Some(window) = window() else {
+        return false;
+    };
+    let Some(viewport_height) = window
+        .inner_height()
+        .ok()
+        .and_then(|height| height.as_f64())
+    else {
+        return false;
+    };
+    let Some(scroll_delta) = scroll_delta_for_pointer(pointer_y, viewport_height) else {
+        return false;
+    };
+
+    window.scroll_by_with_x_and_y(0.0, scroll_delta);
+    true
+}
+
+fn scroll_delta_for_pointer(pointer_y: f64, viewport_height: f64) -> Option<f64> {
+    let bottom_edge = viewport_height - BOTTOM_NAV_HEIGHT_PX;
+    if pointer_y < AUTO_SCROLL_EDGE_PX {
+        let intensity = (1.0 - pointer_y / AUTO_SCROLL_EDGE_PX).clamp(0.0, 1.0);
+        Some(-(MIN_SCROLL_SPEED_PX + (MAX_SCROLL_SPEED_PX - MIN_SCROLL_SPEED_PX) * intensity))
+    } else if pointer_y > bottom_edge - AUTO_SCROLL_EDGE_PX {
+        let intensity = ((pointer_y - (bottom_edge - AUTO_SCROLL_EDGE_PX)) / AUTO_SCROLL_EDGE_PX)
+            .clamp(0.0, 1.0);
+        Some(MIN_SCROLL_SPEED_PX + (MAX_SCROLL_SPEED_PX - MIN_SCROLL_SPEED_PX) * intensity)
+    } else {
+        None
+    }
+}
+
+fn event_element(event: &PointerEvent, selector: &str) -> Option<Element> {
+    event
+        .target()?
+        .dyn_into::<Element>()
+        .ok()?
+        .closest(selector)
+        .ok()?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_scrolls_only_near_viewport_edges() {
+        assert!(scroll_delta_for_pointer(40.0, 800.0).is_some_and(|speed| speed < 0.0));
+        assert_eq!(scroll_delta_for_pointer(300.0, 800.0), None);
+        assert!(scroll_delta_for_pointer(700.0, 800.0).is_some_and(|speed| speed > 0.0));
+    }
+
+    #[test]
+    fn auto_scroll_accelerates_toward_the_edge() {
+        let near_top = scroll_delta_for_pointer(70.0, 800.0)
+            .unwrap_or_default()
+            .abs();
+        let at_top = scroll_delta_for_pointer(0.0, 800.0)
+            .unwrap_or_default()
+            .abs();
+        assert!(at_top > near_top);
+    }
 }

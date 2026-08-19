@@ -31,11 +31,8 @@ pub fn date_swipe(props: &DateSwipeProps) -> Html {
         let date = props.date;
         Callback::from(move |event: PointerEvent| {
             event.prevent_default();
-            let Some(element) = current_element(&event) else {
-                return;
-            };
-            if element.set_pointer_capture(event.pointer_id()).is_err() {
-                return;
+            if let Some(element) = event_element(&event, ".date-swipe") {
+                let _ = element.set_pointer_capture(event.pointer_id());
             }
             *drag_origin.borrow_mut() = Some(DragOrigin {
                 pointer_id: event.pointer_id(),
@@ -73,14 +70,8 @@ pub fn date_swipe(props: &DateSwipeProps) -> Html {
 
     let stop_drag = {
         let drag_origin = drag_origin.clone();
-        Callback::from(move |event: PointerEvent| {
-            if let Some(origin) = drag_origin.borrow_mut().take() {
-                if let Some(element) = current_element(&event) {
-                    if element.has_pointer_capture(origin.pointer_id) {
-                        let _ = element.release_pointer_capture(origin.pointer_id);
-                    }
-                }
-            }
+        Callback::from(move |_: PointerEvent| {
+            drag_origin.borrow_mut().take();
         })
     };
 
@@ -150,8 +141,13 @@ fn adjusted_date(
     }
 }
 
-fn current_element(event: &PointerEvent) -> Option<Element> {
-    event.current_target()?.dyn_into::<Element>().ok()
+fn event_element(event: &PointerEvent, selector: &str) -> Option<Element> {
+    event
+        .target()?
+        .dyn_into::<Element>()
+        .ok()?
+        .closest(selector)
+        .ok()?
 }
 
 #[cfg(test)]
