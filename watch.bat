@@ -22,8 +22,13 @@ if errorlevel 1 (
     goto :SETUP_FAILED
 )
 
+if /I "%~1"=="--check" (
+    echo All watch prerequisites are available.
+    goto :END
+)
+
 echo Compiling Sass...
-sass --no-source-map static/style.scss static/style.css
+call sass --no-source-map static/style.scss static/style.css
 if errorlevel 1 (
     echo Sass compilation failed. Aborting watch setup.
     goto :SETUP_FAILED
@@ -60,7 +65,7 @@ popd
 endlocal & exit /b %WATCH_RC%
 
 :RequireCommand
-%~1 --version >nul 2>&1
+call %~1 --version >nul 2>&1
 if errorlevel 1 (
     echo Required command "%~1" was not found on PATH.
     exit /b 1
