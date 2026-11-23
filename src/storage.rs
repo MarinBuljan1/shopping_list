@@ -41,10 +41,14 @@ fn parse_saved_state(serialized: Option<&str>, today: DateValue) -> Result<AppSt
 
     let version: StoredVersion =
         serde_json::from_str(serialized).map_err(|_| StorageError::Parse)?;
-    if version.schema_version != u64::from(SCHEMA_VERSION) {
+    if !matches!(version.schema_version, 1 | 2) {
         return Err(StorageError::UnsupportedSchema(version.schema_version));
     }
     let mut state: AppState = serde_json::from_str(serialized).map_err(|_| StorageError::Parse)?;
+    // Version 1 headings were all top-level and expanded. Serde supplies those
+    // defaults; keep all IDs, notes, shopping choices, and expiry records intact.
+    state.schema_version = SCHEMA_VERSION;
+    crate::outline::normalize_levels(&mut state.plan_entries);
     state.prepare_for_today(today);
     Ok(state)
 }
@@ -83,7 +87,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_versions_before_parsing_their_contents() {
-        for version in [0, 2, 256] {
+        for version in [0, 3, 256] {
             let serialized = format!(r#"{{"schema_version":{version},"future_field":true}}"#);
             assert_eq!(
                 parse_saved_state(Some(&serialized), today()),
@@ -102,6 +106,7 @@ mod tests {
                 needed: true,
                 default_expiry_days: Some(5),
                 note: "Two bottles".to_owned(),
+                revealed_in_plan: false,
             }],
             shop_items: vec![ShopItemState {
                 item_id: 1,
@@ -125,6 +130,7 @@ mod tests {
                 needed: true,
                 default_expiry_days: Some(5),
                 note: String::new(),
+                revealed_in_plan: false,
             }],
             ..AppState::default()
         };
@@ -132,5 +138,107 @@ mod tests {
         let loaded = parse_saved_state(Some(&serialized), today()).unwrap();
         assert_eq!(loaded.shop_items.len(), 1);
         assert_eq!(loaded.shop_items[0].expiry_date, Some(today().add_days(5)));
+    }
+
+    #[test]
+    fn migrates_version_one_headings_without_changing_saved_list_contents() {
+        let serialized = r#"{
+            "schema_version": 1,
+            "next_id": 4,
+            "plan_entries": [
+                {"Heading":{"id":1,"name":"Groceries"}},
+                {"Item":{"id":2,"name":"Milk","needed":true,"default_expiry_days":5,"note":"Two bottles"}}
+            ],
+            "shop_items": [{"item_id":2,"picked_up":true,"expiry_date":20778,"date_mode":"Manual"}],
+            "expiry_items": [{"id":3,"name":"Bread","expiry_date":20779}]
+        }"#;
+        let old: AppState = serde_json::from_str(serialized).unwrap();
+        let loaded = parse_saved_state(Some(serialized), today()).unwrap();
+        assert_eq!(loaded.schema_version, SCHEMA_VERSION);
+        assert_eq!(loaded.next_id, old.next_id);
+        assert_eq!(loaded.plan_entries, old.plan_entries);
+        assert_eq!(loaded.shop_items, old.shop_items);
+        assert_eq!(loaded.expiry_items, old.expiry_items);
+        assert!(matches!(
+            &loaded.plan_entries[0],
+            PlanEntry::Heading {
+                level: 0,
+                collapsed_plan: false,
+                collapsed_shop: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn current_schema_round_trips_nested_headings_and_separate_collapse_states() {
+        let state = AppState {
+            next_id: 3,
+            plan_entries: vec![
+                PlanEntry::Heading {
+                    id: 1,
+                    name: "Groceries".to_owned(),
+                    level: 0,
+                    collapsed_plan: true,
+                    collapsed_shop: false,
+                    revealed_in_plan: false,
+                },
+                PlanEntry::Heading {
+                    id: 2,
+                    name: "Dairy".to_owned(),
+                    level: 1,
+                    collapsed_plan: false,
+                    collapsed_shop: true,
+                    revealed_in_plan: false,
+                },
+            ],
+            ..AppState::default()
+        };
+        let serialized = serde_json::to_string(&state).unwrap();
+        assert_eq!(parse_saved_state(Some(&serialized), today()), Ok(state));
+    }
+
+    #[test]
+    fn temporary_plan_reveals_do_not_change_the_persistent_schema() {
+        let mut state = AppState {
+            next_id: 3,
+            plan_entries: vec![
+                PlanEntry::Heading {
+                    id: 1,
+                    name: "Groceries".to_owned(),
+                    level: 0,
+                    collapsed_plan: true,
+                    collapsed_shop: false,
+                    revealed_in_plan: false,
+                },
+                PlanEntry::Item {
+                    id: 2,
+                    name: "Milk".to_owned(),
+                    needed: false,
+                    default_expiry_days: None,
+                    note: "Two bottles".to_owned(),
+                    revealed_in_plan: false,
+                },
+            ],
+            ..AppState::default()
+        };
+        crate::outline::reveal_entry(&mut state.plan_entries, 2);
+        assert_eq!(
+            crate::outline::visible_rows(&state.plan_entries, crate::outline::ListSection::Plan)
+                .len(),
+            2
+        );
+        let serialized = serde_json::to_string(&state).unwrap();
+        assert!(!serialized.contains("revealed_in_plan"));
+        let loaded = parse_saved_state(Some(&serialized), today()).unwrap();
+        assert_eq!(loaded.schema_version, SCHEMA_VERSION);
+        assert_eq!(
+            crate::outline::visible_rows(&loaded.plan_entries, crate::outline::ListSection::Plan)
+                .len(),
+            1
+        );
+        assert!(
+            matches!(&loaded.plan_entries[1], PlanEntry::Item { note, .. } if note == "Two bottles")
+        );
     }
 }

@@ -8,6 +8,7 @@ html {
   color: #20251f;
   font-family: Inter, ui-rounded, "SF Pro Rounded", "Segoe UI", sans-serif;
   -webkit-tap-highlight-color: transparent;
+  touch-action: pan-x pan-y;
 }
 
 body {
@@ -18,7 +19,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
@@ -32,7 +34,8 @@ input[type=checkbox] {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
   outline: 3px solid rgba(60, 128, 85, 0.3);
   outline-offset: 2px;
 }
@@ -199,7 +202,7 @@ input:focus-visible {
 }
 
 .heading-entry {
-  grid-template-columns: 30px minmax(0, 1fr) 32px;
+  grid-template-columns: 30px 30px minmax(0, 1fr) 32px;
   min-height: 46px;
   margin-top: 9px;
   border-color: transparent;
@@ -211,6 +214,24 @@ input:focus-visible {
 }
 .heading-entry.is-dragging {
   background: #3c7652;
+}
+
+.outline-level-1 {
+  margin-left: 14px;
+}
+
+.outline-level-2 {
+  margin-left: 28px;
+}
+
+.heading-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 1.2rem;
+  cursor: pointer;
 }
 
 .drag-handle,
@@ -252,6 +273,7 @@ input:focus-visible {
 }
 
 .heading-input {
+  min-width: 0;
   align-self: center;
   padding: 10px 6px;
   color: #fff;
@@ -271,7 +293,7 @@ input:focus-visible {
   min-height: 24px;
   padding: 2px 3px;
   overflow: hidden;
-  font-size: 0.94rem;
+  font-size: 1rem;
   font-weight: 720;
   line-height: 1.25;
   resize: none;
@@ -355,7 +377,10 @@ input:focus-visible {
   margin-top: 3px;
   border-radius: 8px;
   background: rgba(223, 234, 222, 0.62);
-  font-size: 0.86rem;
+  font-size: 1rem;
+  resize: vertical;
+  field-sizing: content;
+  overflow-wrap: anywhere;
 }
 .shop-note-input::placeholder {
   color: #7e887c;
@@ -433,6 +458,22 @@ input:focus-visible {
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
+.shop-heading__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-transform: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
 
 .shop-item,
 .expiry-item {
@@ -449,10 +490,27 @@ input:focus-visible {
 }
 .shop-item.is-picked {
   background: #dfeade;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 32px;
+  border-radius: 10px;
+}
+.shop-item.is-picked .check-control--shop {
+  min-height: 32px;
+  min-width: 36px;
+}
+.shop-item.is-picked .check-control__box {
+  transform: scale(0.72);
+}
+.shop-item.is-picked .shop-item__content {
+  padding: 3px 8px 3px 0;
 }
 .shop-item.is-picked .shop-item__name {
   color: #687066;
   text-decoration: line-through;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .expiry-item {

@@ -1,6 +1,7 @@
 mod components;
 mod date;
 mod model;
+mod outline;
 mod storage;
 mod storage_access;
 

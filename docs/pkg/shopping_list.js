@@ -256,16 +256,16 @@ function __wbg_adapter_6(arg0, arg1, arg2) {
     wasm.wasm_bindgen__convert__closures_____invoke__h79b37d78b7320c26(arg0, arg1, ptr0, len0);
 }
 
-function __wbg_adapter_9(arg0, arg1, arg2) {
-    wasm.closure506_externref_shim(arg0, arg1, arg2);
-}
-
-function __wbg_adapter_12(arg0, arg1, arg2) {
-    wasm.closure499_externref_shim(arg0, arg1, arg2);
-}
-
-function __wbg_adapter_17(arg0, arg1) {
+function __wbg_adapter_9(arg0, arg1) {
     wasm.wasm_bindgen__convert__closures_____invoke__h1e00115e146bd705(arg0, arg1);
+}
+
+function __wbg_adapter_14(arg0, arg1, arg2) {
+    wasm.closure545_externref_shim(arg0, arg1, arg2);
+}
+
+function __wbg_adapter_17(arg0, arg1, arg2) {
+    wasm.closure552_externref_shim(arg0, arg1, arg2);
 }
 
 const EXPECTED_RESPONSE_TYPES = new Set(['basic', 'cors', 'default']);
@@ -319,6 +319,10 @@ function __wbg_get_imports() {
     };
     imports.wbg.__wbg_bubbles_1bf8acc8ac75172a = function(arg0) {
         const ret = arg0.bubbles;
+        return ret;
+    };
+    imports.wbg.__wbg_button_250e0aa055013513 = function(arg0) {
+        const ret = arg0.button;
         return ret;
     };
     imports.wbg.__wbg_cachekey_ce71c15aee7a8047 = function(arg0) {
@@ -745,24 +749,24 @@ function __wbg_get_imports() {
         const ret = getStringFromWasm0(arg0, arg1);
         return ret;
     };
-    imports.wbg.__wbindgen_cast_5c118c1993007156 = function(arg0, arg1) {
-        // Cast intrinsic for `Closure(Closure { dtor_idx: 492, function: Function { arguments: [], shim_idx: 493, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-        const ret = makeMutClosure(arg0, arg1, 492, __wbg_adapter_17);
+    imports.wbg.__wbindgen_cast_355918ac5e85c314 = function(arg0, arg1) {
+        // Cast intrinsic for `Closure(Closure { dtor_idx: 544, function: Function { arguments: [Externref], shim_idx: 545, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+        const ret = makeMutClosure(arg0, arg1, 544, __wbg_adapter_14);
         return ret;
     };
-    imports.wbg.__wbindgen_cast_5d172419910ba992 = function(arg0, arg1) {
-        // Cast intrinsic for `Closure(Closure { dtor_idx: 498, function: Function { arguments: [Externref], shim_idx: 499, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-        const ret = makeMutClosure(arg0, arg1, 498, __wbg_adapter_12);
+    imports.wbg.__wbindgen_cast_9659b3831205d029 = function(arg0, arg1) {
+        // Cast intrinsic for `Closure(Closure { dtor_idx: 551, function: Function { arguments: [Ref(NamedExternref("Event"))], shim_idx: 552, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+        const ret = makeMutClosure(arg0, arg1, 551, __wbg_adapter_17);
         return ret;
     };
-    imports.wbg.__wbindgen_cast_71a4213213d21d24 = function(arg0, arg1) {
-        // Cast intrinsic for `Closure(Closure { dtor_idx: 505, function: Function { arguments: [Ref(NamedExternref("Event"))], shim_idx: 506, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-        const ret = makeMutClosure(arg0, arg1, 505, __wbg_adapter_9);
+    imports.wbg.__wbindgen_cast_c8777b5103465773 = function(arg0, arg1) {
+        // Cast intrinsic for `Closure(Closure { dtor_idx: 538, function: Function { arguments: [], shim_idx: 539, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+        const ret = makeMutClosure(arg0, arg1, 538, __wbg_adapter_9);
         return ret;
     };
-    imports.wbg.__wbindgen_cast_f71934f78fc77ef6 = function(arg0, arg1) {
-        // Cast intrinsic for `Closure(Closure { dtor_idx: 252, function: Function { arguments: [String], shim_idx: 253, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
-        const ret = makeClosure(arg0, arg1, 252, __wbg_adapter_6);
+    imports.wbg.__wbindgen_cast_e2d0c0b9b9de21ef = function(arg0, arg1) {
+        // Cast intrinsic for `Closure(Closure { dtor_idx: 403, function: Function { arguments: [String], shim_idx: 404, ret: Unit, inner_ret: Some(Unit) }, mutable: false }) -> Externref`.
+        const ret = makeClosure(arg0, arg1, 403, __wbg_adapter_6);
         return ret;
     };
     imports.wbg.__wbindgen_init_externref_table = function() {

@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use yew::Reducible;
 
 use crate::date::DateValue;
+use crate::outline::{self, HeadingShift, ListSection};
 
-pub const SCHEMA_VERSION: u8 = 1;
+pub const SCHEMA_VERSION: u8 = 2;
 pub type EntryId = u64;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -14,6 +15,16 @@ pub enum PlanEntry {
     Heading {
         id: EntryId,
         name: String,
+        #[serde(default)]
+        level: u8,
+        #[serde(default)]
+        collapsed_plan: bool,
+        #[serde(default)]
+        collapsed_shop: bool,
+        /// A moved row can stay visible inside a folded Plan section until
+        /// that section is toggled. This exception lasts only for this session.
+        #[serde(skip)]
+        revealed_in_plan: bool,
     },
     Item {
         id: EntryId,
@@ -21,6 +32,8 @@ pub enum PlanEntry {
         needed: bool,
         default_expiry_days: Option<u16>,
         note: String,
+        #[serde(skip)]
+        revealed_in_plan: bool,
     },
 }
 
@@ -97,6 +110,14 @@ pub enum AppAction {
         name: String,
     },
     DeleteEntry(EntryId),
+    ToggleHeading {
+        id: EntryId,
+        section: ListSection,
+    },
+    ShiftHeading {
+        id: EntryId,
+        direction: HeadingShift,
+    },
     MoveEntry {
         dragged_id: EntryId,
         target_id: EntryId,
@@ -217,11 +238,31 @@ impl AppState {
             AppAction::AddHeading(name) => self.add_heading(name),
             AppAction::RenameEntry { id, name } => self.rename_entry(id, name),
             AppAction::DeleteEntry(id) => self.delete_entry(id),
+            AppAction::ToggleHeading { id, section } => {
+                if section == ListSection::Plan {
+                    outline::clear_section_reveals(&mut self.plan_entries, id);
+                }
+                if let Some(PlanEntry::Heading {
+                    collapsed_plan,
+                    collapsed_shop,
+                    ..
+                }) = self.plan_entries.iter_mut().find(|entry| entry.id() == id)
+                {
+                    let collapsed = match section {
+                        ListSection::Plan => collapsed_plan,
+                        ListSection::Shop => collapsed_shop,
+                    };
+                    *collapsed = !*collapsed;
+                }
+            }
+            AppAction::ShiftHeading { id, direction } => {
+                outline::shift_heading(&mut self.plan_entries, id, direction)
+            }
             AppAction::MoveEntry {
                 dragged_id,
                 target_id,
                 placement,
-            } => self.move_entry(dragged_id, target_id, placement),
+            } => outline::move_entry(&mut self.plan_entries, dragged_id, target_id, placement),
             AppAction::SetNeeded { id, needed, today } => self.set_needed(id, needed, today),
             AppAction::SetDefaultExpiry { id, days, today } => {
                 self.set_default_expiry(id, days, today)
@@ -265,7 +306,9 @@ impl AppState {
             needed: false,
             default_expiry_days: None,
             note: String::new(),
+            revealed_in_plan: false,
         });
+        outline::reveal_entry(&mut self.plan_entries, id);
     }
 
     fn add_heading(&mut self, name: String) {
@@ -277,6 +320,10 @@ impl AppState {
         self.plan_entries.push(PlanEntry::Heading {
             id,
             name: name.to_owned(),
+            level: 0,
+            collapsed_plan: false,
+            collapsed_shop: false,
+            revealed_in_plan: false,
         });
     }
 
@@ -294,32 +341,16 @@ impl AppState {
     }
 
     fn delete_entry(&mut self, id: EntryId) {
+        if let Some(index) = self.plan_entries.iter().position(|entry| entry.id() == id) {
+            let range = outline::group_range(&self.plan_entries, index);
+            for entry in &mut self.plan_entries[index + 1..range.end] {
+                if let PlanEntry::Heading { level, .. } = entry {
+                    *level = level.saturating_sub(1);
+                }
+            }
+        }
         self.plan_entries.retain(|entry| entry.id() != id);
         self.shop_items.retain(|item| item.item_id != id);
-    }
-
-    fn move_entry(&mut self, dragged_id: EntryId, target_id: EntryId, placement: MovePlacement) {
-        if dragged_id == target_id {
-            return;
-        }
-        let Some(dragged_index) = self
-            .plan_entries
-            .iter()
-            .position(|entry| entry.id() == dragged_id)
-        else {
-            return;
-        };
-        let dragged_entry = self.plan_entries.remove(dragged_index);
-        let Some(target_index) = self
-            .plan_entries
-            .iter()
-            .position(|entry| entry.id() == target_id)
-        else {
-            self.plan_entries.insert(dragged_index, dragged_entry);
-            return;
-        };
-        let insert_index = target_index + usize::from(placement == MovePlacement::After);
-        self.plan_entries.insert(insert_index, dragged_entry);
     }
 
     fn set_needed(&mut self, id: EntryId, needed: bool, today: DateValue) {
@@ -493,6 +524,7 @@ mod tests {
             needed,
             default_expiry_days: expiry_days,
             note: String::new(),
+            revealed_in_plan: false,
         }
     }
 
@@ -566,5 +598,159 @@ mod tests {
 
         state.apply(AppAction::RestoreExpiry);
         assert_eq!(state.expiry_items, vec![tracked]);
+    }
+
+    #[test]
+    fn deleting_a_heading_keeps_items_and_promotes_its_subheadings() {
+        let mut state = AppState::default();
+        state.apply(AppAction::AddHeading("Groceries".to_owned()));
+        state.apply(AppAction::AddHeading("Dairy".to_owned()));
+        state.apply(AppAction::ShiftHeading {
+            id: 2,
+            direction: HeadingShift::Indent,
+        });
+        state.apply(AppAction::AddItem("Milk".to_owned()));
+        state.apply(AppAction::SetNeeded {
+            id: 3,
+            needed: true,
+            today: today(),
+        });
+        state.apply(AppAction::DeleteEntry(1));
+        assert!(matches!(
+            state.plan_entries[0],
+            PlanEntry::Heading {
+                id: 2,
+                level: 0,
+                ..
+            }
+        ));
+        assert!(matches!(
+            state.plan_entries[1],
+            PlanEntry::Item {
+                id: 3,
+                needed: true,
+                ..
+            }
+        ));
+        assert_eq!(state.shop_items.len(), 1);
+    }
+
+    #[test]
+    fn collapsing_in_plan_does_not_change_shop_or_selected_items() {
+        let mut state = AppState::default();
+        state.apply(AppAction::AddHeading("Groceries".to_owned()));
+        state.apply(AppAction::AddItem("Milk".to_owned()));
+        state.apply(AppAction::SetNeeded {
+            id: 2,
+            needed: true,
+            today: today(),
+        });
+        let original_shop = state.shop_items.clone();
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Plan,
+        });
+        assert!(matches!(
+            state.plan_entries[0],
+            PlanEntry::Heading {
+                collapsed_plan: true,
+                collapsed_shop: false,
+                ..
+            }
+        ));
+        assert_eq!(state.shop_items, original_shop);
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Shop,
+        });
+        assert!(matches!(
+            state.plan_entries[0],
+            PlanEntry::Heading {
+                collapsed_plan: true,
+                collapsed_shop: true,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn adding_an_item_reveals_only_the_item_in_its_collapsed_destination() {
+        let mut state = AppState::default();
+        state.apply(AppAction::AddHeading("Groceries".to_owned()));
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Plan,
+        });
+        state.apply(AppAction::AddItem("Milk".to_owned()));
+        assert!(matches!(
+            state.plan_entries[0],
+            PlanEntry::Heading {
+                collapsed_plan: true,
+                ..
+            }
+        ));
+        assert_eq!(
+            outline::visible_rows(&state.plan_entries, ListSection::Plan).len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_moved_item_folds_normally_after_its_heading_is_opened_and_closed() {
+        let mut state = AppState::default();
+        state.apply(AppAction::AddHeading("Groceries".to_owned()));
+        state.apply(AppAction::AddItem("Milk".to_owned()));
+        state.apply(AppAction::AddHeading("Other".to_owned()));
+        state.apply(AppAction::AddItem("Bread".to_owned()));
+        state.apply(AppAction::SetNeeded {
+            id: 4,
+            needed: true,
+            today: today(),
+        });
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Plan,
+        });
+        state.apply(AppAction::MoveEntry {
+            dragged_id: 4,
+            target_id: 1,
+            placement: MovePlacement::After,
+        });
+        let visible_ids = |state: &AppState| {
+            outline::visible_rows(&state.plan_entries, ListSection::Plan)
+                .iter()
+                .map(|row| state.plan_entries[row.index].id())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(visible_ids(&state), vec![1, 4, 3]);
+        assert!(matches!(
+            state.plan_entries[0],
+            PlanEntry::Heading {
+                collapsed_plan: true,
+                ..
+            }
+        ));
+        // Neither an unrelated Plan toggle nor a Shop toggle removes the exception.
+        state.apply(AppAction::ToggleHeading {
+            id: 3,
+            section: ListSection::Plan,
+        });
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Shop,
+        });
+        assert_eq!(visible_ids(&state), vec![1, 4, 3]);
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Plan,
+        });
+        assert_eq!(visible_ids(&state), vec![1, 2, 4, 3]);
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Plan,
+        });
+        assert_eq!(visible_ids(&state), vec![1, 3]);
+        assert_eq!(state.shop_items.len(), 1);
+        assert_eq!(state.shop_items[0].item_id, 4);
     }
 }

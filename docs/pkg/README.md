@@ -5,9 +5,11 @@ A lightweight mobile shopping list built with Rust and Yew, with generated deplo
 ## Features
 
 - Maintain a reusable, custom-ordered catalog of shopping items.
-- Group items under draggable shop or aisle headings.
+- Group items under collapsible shop or aisle headings, with up to three levels.
+- Drag headings left/right in Plan to nest them; drag up/down to reorder visible rows.
 - Select items and see the Shop tab update immediately in the same order.
 - Add a temporary note for a specific shopping trip.
+- Read existing notes automatically in Shop and compact purchased items as you tick them.
 - Mark purchases and adjust expiry dates with a vertical swipe.
 - Finish a shop while retaining anything that was not purchased.
 - Track purchased items by expiry urgency and undo accidental removal.
@@ -69,4 +71,21 @@ versions do not participate in this coordination.
 If saved data cannot be read, or its schema version is unsupported, the app pauses
 editing and leaves the stored value untouched. **Try again** retries loading; it
 does not clear or replace the saved list. An empty list is created only when no
-stored value exists. The storage key and version 1 JSON format are unchanged.
+stored value exists. The storage key is unchanged. Version 1 lists migrate to
+version 2 with all existing headings at the top level and expanded. Version 2
+stores heading levels and separate Plan/Shop collapse preferences.
+
+Heading handles also support the arrow keys: left/right changes nesting and
+up/down moves between visible rows, skipping folded contents. Expanded headings
+move as individual rows; collapsed headings carry their section so its hidden
+contents stay together. Deleting a heading retains its items and promotes its
+subheadings. Adding or moving a row into a collapsed Plan section leaves that
+section closed and reveals only the new or moved row. Toggling the containing
+heading restores normal visibility for its contents. These visibility exceptions
+last for the current session and are not saved. Shop collapse settings are
+unaffected. Notes can be opened or closed independently in Shop; ticking a purchase
+hides its note and date controls, and unticking restores the full row.
+
+The mobile viewport requests a fixed scale, and touch gestures allow scrolling
+without page zoom. Inputs use at least 16px text to avoid focus zoom. Browser or
+accessibility settings may override page zoom restrictions.

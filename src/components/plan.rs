@@ -11,12 +11,29 @@ use yew::prelude::*;
 use super::days_swipe::DaysSwipe;
 use crate::date::DateValue;
 use crate::model::{AppAction, AppState, EntryId, MovePlacement, PlanEntry};
+use crate::outline::{self, HeadingShift, ListSection, OutlineRow};
 
 const AUTO_SCROLL_INTERVAL_MS: u32 = 32;
 const AUTO_SCROLL_EDGE_PX: f64 = 84.0;
 const BOTTOM_NAV_HEIGHT_PX: f64 = 76.0;
 const MIN_SCROLL_SPEED_PX: f64 = 3.0;
 const MAX_SCROLL_SPEED_PX: f64 = 16.0;
+const HEADING_INDENT_DRAG_PX: f64 = 28.0;
+
+#[derive(Clone, Copy, PartialEq)]
+enum DragAxis {
+    Horizontal,
+    Vertical,
+}
+
+struct DragOrigin {
+    id: EntryId,
+    pointer_id: i32,
+    start: PointerPosition,
+    is_heading: bool,
+    axis: Option<DragAxis>,
+    horizontal_step: i32,
+}
 
 #[derive(Properties, PartialEq)]
 pub struct PlanViewProps {
@@ -37,7 +54,7 @@ struct PointerPosition {
 
 #[derive(Clone)]
 struct DragSession {
-    active_id: Rc<RefCell<Option<EntryId>>>,
+    origin: Rc<RefCell<Option<DragOrigin>>>,
     pointer: Rc<RefCell<Option<PointerPosition>>>,
     last_move: Rc<RefCell<Option<(EntryId, MovePlacement)>>>,
     auto_scroll: Rc<RefCell<Option<Interval>>>,
@@ -49,13 +66,25 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
     let new_entry_name = use_state(String::new);
     let open_editor = use_state(|| None::<PlanEditor>);
     let drag_session = DragSession {
-        active_id: use_mut_ref(|| None::<EntryId>),
+        origin: use_mut_ref(|| None::<DragOrigin>),
         pointer: use_mut_ref(|| None::<PointerPosition>),
         last_move: use_mut_ref(|| None::<(EntryId, MovePlacement)>),
         auto_scroll: use_mut_ref(|| None::<Interval>),
         visible_id: use_state(|| None::<EntryId>),
     };
+    {
+        let auto_scroll = drag_session.auto_scroll.clone();
+        use_effect_with_deps(
+            move |_| {
+                move || {
+                    auto_scroll.borrow_mut().take();
+                }
+            },
+            (),
+        );
+    }
     let today = DateValue::today();
+    let rows = outline::visible_rows(&props.state.plan_entries, ListSection::Plan);
 
     let on_new_entry_input = {
         let new_entry_name = new_entry_name.clone();
@@ -97,15 +126,50 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
         let state = props.state.clone();
         let drag_session = drag_session.clone();
         Callback::from(move |event: PointerEvent| {
-            let Some(dragged_id) = *drag_session.active_id.borrow() else {
+            let mut origin_ref = drag_session.origin.borrow_mut();
+            let Some(origin) = origin_ref.as_mut() else {
                 return;
             };
+            if origin.pointer_id != event.pointer_id() {
+                return;
+            }
             event.prevent_default();
             let pointer = PointerPosition {
                 x: f64::from(event.client_x()),
                 y: f64::from(event.client_y()),
             };
             *drag_session.pointer.borrow_mut() = Some(pointer);
+            let dx = pointer.x - origin.start.x;
+            let dy = pointer.y - origin.start.y;
+            if origin.axis.is_none() && dx.abs().max(dy.abs()) >= 8.0 {
+                origin.axis = Some(if origin.is_heading && dx.abs() > dy.abs() {
+                    DragAxis::Horizontal
+                } else {
+                    DragAxis::Vertical
+                });
+            }
+            if origin.axis == Some(DragAxis::Horizontal) {
+                let step = (dx / HEADING_INDENT_DRAG_PX).trunc() as i32;
+                while origin.horizontal_step != step {
+                    let direction = if step > origin.horizontal_step {
+                        origin.horizontal_step += 1;
+                        HeadingShift::Indent
+                    } else {
+                        origin.horizontal_step -= 1;
+                        HeadingShift::Outdent
+                    };
+                    state.dispatch(AppAction::ShiftHeading {
+                        id: origin.id,
+                        direction,
+                    });
+                }
+                return;
+            }
+            if origin.axis != Some(DragAxis::Vertical) {
+                return;
+            }
+            let dragged_id = origin.id;
+            drop(origin_ref);
             reorder_entry_at_pointer(&state, &drag_session, dragged_id, pointer);
         })
     };
@@ -113,12 +177,20 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
     let stop_drag = {
         let drag_session = drag_session.clone();
         Callback::from(move |event: PointerEvent| {
-            drag_session.active_id.borrow_mut().take();
+            if drag_session
+                .origin
+                .borrow()
+                .as_ref()
+                .is_none_or(|origin| origin.pointer_id != event.pointer_id())
+            {
+                return;
+            }
+            drag_session.origin.borrow_mut().take();
             drag_session.pointer.borrow_mut().take();
             drag_session.last_move.borrow_mut().take();
             drag_session.auto_scroll.borrow_mut().take();
             drag_session.visible_id.set(None);
-            if let Some(element) = event_element(&event, ".drag-handle") {
+            if let Some(element) = event_element(&event, ".plan-list") {
                 if element.has_pointer_capture(event.pointer_id()) {
                     let _ = element.release_pointer_capture(event.pointer_id());
                 }
@@ -161,48 +233,60 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
                     <p>{ "Add items you buy regularly, then group them with headings for shops or aisles." }</p>
                 </div>
             } else {
-                <div class="plan-list">
-                    { for props.state.plan_entries.iter().map(|entry| render_entry(
-                        entry,
+                <div class="plan-list" onpointermove={on_drag_move}
+                    onpointerup={stop_drag.clone()} onpointercancel={stop_drag.clone()}
+                    onlostpointercapture={stop_drag}>
+                    { for rows.iter().map(|row| render_entry(
+                        row,
                         props.state.clone(),
                         today,
                         drag_session.clone(),
                         open_editor.clone(),
-                        on_drag_move.clone(),
-                        stop_drag.clone(),
                     )) }
                 </div>
-                <p class="gesture-tip">{ "Hold a drag handle to reorder. The page scrolls when you reach an edge." }</p>
+                <p class="gesture-tip">{ "Drag up/down between visible rows. Folded headings carry their contents; moved items stay visible until you toggle their section. Drag headings left/right to change level. Arrow keys work too." }</p>
             }
         </section>
     }
 }
 
 fn render_entry(
-    entry: &PlanEntry,
+    row: &OutlineRow,
     state: UseReducerHandle<AppState>,
     today: DateValue,
     drag_session: DragSession,
     open_editor: UseStateHandle<Option<PlanEditor>>,
-    on_drag_move: Callback<PointerEvent>,
-    stop_drag: Callback<PointerEvent>,
 ) -> Html {
+    let entry = &state.plan_entries[row.index];
     let id = entry.id();
+    let is_heading = matches!(entry, PlanEntry::Heading { .. });
+    let level_class = format!("outline-level-{}", row.level);
     let is_dragging = *drag_session.visible_id == Some(id);
     let on_drag_start = {
         let state = state.clone();
         let drag_session = drag_session.clone();
         Callback::from(move |event: PointerEvent| {
+            if event.button() != 0 || drag_session.origin.borrow().is_some() {
+                return;
+            }
             event.prevent_default();
             let pointer = PointerPosition {
                 x: f64::from(event.client_x()),
                 y: f64::from(event.client_y()),
             };
-            *drag_session.active_id.borrow_mut() = Some(id);
+            *drag_session.origin.borrow_mut() = Some(DragOrigin {
+                id,
+                pointer_id: event.pointer_id(),
+                start: pointer,
+                is_heading,
+                axis: None,
+                horizontal_step: 0,
+            });
             *drag_session.pointer.borrow_mut() = Some(pointer);
             drag_session.last_move.borrow_mut().take();
             drag_session.visible_id.set(Some(id));
-            if let Some(element) = event_element(&event, ".drag-handle") {
+            // Capture on the stable list, not on a row that moves in the DOM.
+            if let Some(element) = event_element(&event, ".plan-list") {
                 let _ = element.set_pointer_capture(event.pointer_id());
             }
 
@@ -211,9 +295,14 @@ fn render_entry(
             let interval_state = state.clone();
             *drag_session.auto_scroll.borrow_mut() =
                 Some(Interval::new(AUTO_SCROLL_INTERVAL_MS, move || {
-                    let Some(active_id) = *interval_session.active_id.borrow() else {
+                    let origin = interval_session.origin.borrow();
+                    let Some(origin) = origin.as_ref() else {
                         return;
                     };
+                    if origin.axis != Some(DragAxis::Vertical) {
+                        return;
+                    }
+                    let active_id = origin.id;
                     let Some(pointer) = *interval_session.pointer.borrow() else {
                         return;
                     };
@@ -231,16 +320,38 @@ fn render_entry(
     let on_drag_keydown = {
         let state = state.clone();
         Callback::from(move |event: KeyboardEvent| {
+            if is_heading && matches!(event.key().as_str(), "ArrowLeft" | "ArrowRight") {
+                event.prevent_default();
+                state.dispatch(AppAction::ShiftHeading {
+                    id,
+                    direction: if event.key() == "ArrowRight" {
+                        HeadingShift::Indent
+                    } else {
+                        HeadingShift::Outdent
+                    },
+                });
+                return;
+            }
             let Some(current_index) = state.plan_entries.iter().position(|entry| entry.id() == id)
             else {
                 return;
             };
-            let (target_index, placement) = match event.key().as_str() {
-                "ArrowUp" if current_index > 0 => (current_index - 1, MovePlacement::Before),
-                "ArrowDown" if current_index + 1 < state.plan_entries.len() => {
-                    (current_index + 1, MovePlacement::After)
-                }
+            let rows = outline::visible_rows(&state.plan_entries, ListSection::Plan);
+            let moving = outline::moving_rows(&state.plan_entries, current_index, &rows);
+            let target = match event.key().as_str() {
+                "ArrowUp" => rows
+                    .iter()
+                    .rev()
+                    .find(|row| row.index < current_index)
+                    .map(|row| (row.index, MovePlacement::Before)),
+                "ArrowDown" => rows
+                    .iter()
+                    .find(|row| row.index > current_index && !moving.contains(&row.index))
+                    .map(|row| (row.index, MovePlacement::After)),
                 _ => return,
+            };
+            let Some((target_index, placement)) = target else {
+                return;
             };
             event.prevent_default();
             state.dispatch(AppAction::MoveEntry {
@@ -254,12 +365,9 @@ fn render_entry(
         <button
             type="button"
             class="drag-handle"
-            aria-label="Drag to reorder, or use the arrow keys"
+            aria-label={if is_heading { "Drag up or down to reposition this heading, left or right to change heading level, or use arrow keys" } else { "Drag to reorder, or use up and down arrow keys" }}
             onkeydown={on_drag_keydown}
             onpointerdown={on_drag_start}
-            onpointermove={on_drag_move}
-            onpointerup={stop_drag.clone()}
-            onpointercancel={stop_drag}
         >
             <span aria-hidden="true">{ "⠿" }</span>
         </button>
@@ -270,12 +378,29 @@ fn render_entry(
     };
 
     match entry {
-        PlanEntry::Heading { name, .. } => {
-            let on_name = rename_input_callback(state, id);
+        PlanEntry::Heading {
+            name,
+            collapsed_plan,
+            level,
+            ..
+        } => {
+            let on_name = rename_input_callback(state.clone(), id);
+            let toggle_heading = {
+                let state = state.clone();
+                Callback::from(move |_| {
+                    state.dispatch(AppAction::ToggleHeading {
+                        id,
+                        section: ListSection::Plan,
+                    })
+                })
+            };
             html! {
-                <div key={id} class={classes!("plan-entry", "heading-entry", is_dragging.then_some("is-dragging"))} data-entry-id={id.to_string()}>
+                <div key={id} class={classes!("plan-entry", "heading-entry", level_class, is_dragging.then_some("is-dragging"))} data-entry-id={id.to_string()}>
                     { drag_handle }
-                    <input class="heading-input" value={name.clone()} aria-label="Heading name" oninput={on_name} />
+                    <button type="button" class="heading-toggle" aria-expanded={(!collapsed_plan).to_string()} aria-label={format!("{} {name}", if *collapsed_plan { "Expand" } else { "Collapse" })} onclick={toggle_heading}>
+                        <span aria-hidden="true">{ if *collapsed_plan { "▸" } else { "▾" } }</span>
+                    </button>
+                    <input class="heading-input" value={name.clone()} aria-label={format!("Level {} heading name", level + 1)} oninput={on_name} />
                     <button type="button" class="icon-button" aria-label="Delete heading" onclick={on_delete}>{ "×" }</button>
                 </div>
             }
@@ -328,6 +453,7 @@ fn render_entry(
                     class={classes!(
                         "plan-entry",
                         "item-entry",
+                        level_class,
                         needed.then_some("is-needed"),
                         is_dragging.then_some("is-dragging"),
                     )}
