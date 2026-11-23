@@ -15,8 +15,9 @@ export interface InitOutput {
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
   readonly __wbindgen_export_7: WebAssembly.Table;
-  readonly closure453_externref_shim: (a: number, b: number, c: any) => void;
-  readonly closure446_externref_shim: (a: number, b: number, c: any) => void;
+  readonly wasm_bindgen__convert__closures_____invoke__h79b37d78b7320c26: (a: number, b: number, c: number, d: number) => void;
+  readonly closure506_externref_shim: (a: number, b: number, c: any) => void;
+  readonly closure499_externref_shim: (a: number, b: number, c: any) => void;
   readonly wasm_bindgen__convert__closures_____invoke__h1e00115e146bd705: (a: number, b: number) => void;
   readonly __wbindgen_start: () => void;
 }

@@ -2,11 +2,14 @@ mod components;
 mod date;
 mod model;
 mod storage;
+mod storage_access;
 
 use components::{ExpiryView, PlanView, ShopView};
 use date::DateValue;
 use gloo_timers::callback::Timeout;
 use model::{AppAction, AppState};
+use storage::StorageError;
+use storage_access::{use_edit_access, EditAccess};
 use wasm_bindgen::prelude::wasm_bindgen;
 use yew::prelude::*;
 
@@ -17,29 +20,69 @@ enum Tab {
     Expiry,
 }
 
-struct InitialLoad {
-    state: AppState,
-    failed: bool,
-}
-
 #[function_component(App)]
 fn app() -> Html {
-    let initial_load = use_memo(
-        |_| match storage::load(DateValue::today()) {
-            Ok(state) => InitialLoad {
-                state: state.unwrap_or_default(),
-                failed: false,
-            },
-            Err(_) => InitialLoad {
-                state: AppState::default(),
-                failed: true,
-            },
-        },
-        (),
-    );
-    let initial_state = initial_load.state.clone();
+    let access = use_edit_access();
+    if access == EditAccess::Granted {
+        return html! { <LoadSavedList /> };
+    }
+    let message = match access {
+        EditAccess::Waiting => "Opening your list. If it is open in another tab, close that tab to continue here. Your latest saved list will load automatically.",
+        EditAccess::Unavailable => "Safe editing is unavailable in this browser. Try a current browser using the secure app address (HTTPS) or localhost. Your saved list has not been changed.",
+        _ => "Unable to start a safe editing session. Reload this page to try again. Your saved list has not been changed.",
+    };
+    html! {
+        <div class="app-shell">
+            <main class="app-content">
+                <div class="empty-state" role="status">
+                    <h1>{ "Shopping List" }</h1>
+                    <p>{ message }</p>
+                </div>
+            </main>
+        </div>
+    }
+}
+
+#[function_component(LoadSavedList)]
+fn load_saved_list() -> Html {
+    let loaded = use_state(|| storage::load(DateValue::today()));
+    let retry = {
+        let loaded = loaded.clone();
+        Callback::from(move |_| loaded.set(storage::load(DateValue::today())))
+    };
+    match &*loaded {
+        Ok(state) => html! { <ShoppingApp initial_state={state.clone()} /> },
+        Err(error) => {
+            let message = match error {
+                StorageError::Parse => "Your saved list could not be read. It has been kept unchanged. Editing is paused to protect it.",
+                StorageError::UnsupportedSchema(_) => "Your saved list uses an unsupported format. It has been kept unchanged. Try the app version that saved it.",
+                _ => "Your saved list could not be accessed. Editing is paused until it can be loaded safely.",
+            };
+            html! {
+                <div class="app-shell">
+                    <main class="app-content">
+                        <div class="empty-state" role="alert">
+                            <h1>{ "Unable to load your list" }</h1>
+                            <p>{ message }</p>
+                            <button type="button" class="button button--primary" onclick={retry}>{ "Try again" }</button>
+                        </div>
+                    </main>
+                </div>
+            }
+        }
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct ShoppingAppProps {
+    initial_state: AppState,
+}
+
+#[function_component(ShoppingApp)]
+fn shopping_app(props: &ShoppingAppProps) -> Html {
+    let initial_state = props.initial_state.clone();
     let state = use_reducer(move || initial_state);
-    let storage_failed = use_state(|| initial_load.failed);
+    let storage_failed = use_state(|| false);
     let active_tab = use_state(|| Tab::Plan);
 
     {
