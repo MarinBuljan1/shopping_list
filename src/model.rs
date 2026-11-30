@@ -7,7 +7,7 @@ use yew::Reducible;
 use crate::date::DateValue;
 use crate::outline::{self, HeadingShift, ListSection};
 
-pub const SCHEMA_VERSION: u8 = 2;
+pub const SCHEMA_VERSION: u8 = 3;
 pub type EntryId = u64;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -79,8 +79,18 @@ pub struct AppState {
     pub plan_entries: Vec<PlanEntry>,
     pub shop_items: Vec<ShopItemState>,
     pub expiry_items: Vec<ExpiryItem>,
+    /// Last acknowledged shared snapshot, saved atomically with local edits.
+    /// The invitation is a per-user credential, never part of the shared Sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_list: Option<SharedConnection>,
     #[serde(skip)]
     pub undo_expiry: Option<UndoExpiry>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SharedConnection {
+    pub invitation: String,
+    pub base: serde_json::Value,
 }
 
 impl Default for AppState {
@@ -91,6 +101,7 @@ impl Default for AppState {
             plan_entries: Vec::new(),
             shop_items: Vec::new(),
             expiry_items: Vec::new(),
+            shared_list: None,
             undo_expiry: None,
         }
     }
@@ -103,6 +114,7 @@ pub enum MovePlacement {
 }
 
 pub enum AppAction {
+    ApplyShared(Box<AppState>),
     AddItem(String),
     AddHeading(String),
     RenameEntry {
@@ -218,6 +230,23 @@ impl AppState {
     }
 
     fn next_id(&mut self) -> EntryId {
+        #[cfg(target_arch = "wasm32")]
+        for _ in 0..8 {
+            let Some(id) = crate::entry_ids::random_entry_id() else {
+                break;
+            };
+            if !self.plan_entries.iter().any(|entry| entry.id() == id)
+                && !self.expiry_items.iter().any(|entry| entry.id == id)
+                && !self
+                    .undo_expiry
+                    .as_ref()
+                    .is_some_and(|undo| undo.item.id == id)
+            {
+                return id;
+            }
+        }
+        // Native tests and browsers with unavailable randomness retain the
+        // legacy counter. Shared ID collisions are detected as sync conflicts.
         let id = self.next_id;
         self.next_id += 1;
         id
@@ -234,6 +263,57 @@ impl AppState {
 
     fn apply(&mut self, action: AppAction) {
         match action {
+            AppAction::ApplyShared(mut incoming) => {
+                // Collapse and temporary visibility belong to this device.
+                for entry in &mut incoming.plan_entries {
+                    let Some(previous) = self
+                        .plan_entries
+                        .iter()
+                        .find(|previous| previous.id() == entry.id())
+                    else {
+                        continue;
+                    };
+                    match (entry, previous) {
+                        (
+                            PlanEntry::Heading {
+                                collapsed_plan,
+                                collapsed_shop,
+                                revealed_in_plan,
+                                ..
+                            },
+                            PlanEntry::Heading {
+                                collapsed_plan: old_plan,
+                                collapsed_shop: old_shop,
+                                revealed_in_plan: old_reveal,
+                                ..
+                            },
+                        ) => {
+                            *collapsed_plan = *old_plan;
+                            *collapsed_shop = *old_shop;
+                            *revealed_in_plan = *old_reveal;
+                        }
+                        (
+                            PlanEntry::Item {
+                                revealed_in_plan, ..
+                            },
+                            PlanEntry::Item {
+                                revealed_in_plan: old_reveal,
+                                ..
+                            },
+                        ) => *revealed_in_plan = *old_reveal,
+                        _ => {}
+                    }
+                }
+                incoming.undo_expiry = self.undo_expiry.clone().filter(|undo| {
+                    !incoming
+                        .expiry_items
+                        .iter()
+                        .any(|entry| entry.id == undo.item.id)
+                });
+                incoming.next_id = incoming.next_id.max(self.next_id);
+                incoming.schema_version = SCHEMA_VERSION;
+                *self = *incoming;
+            }
             AppAction::AddItem(name) => self.add_item(name),
             AppAction::AddHeading(name) => self.add_heading(name),
             AppAction::RenameEntry { id, name } => self.rename_entry(id, name),
@@ -526,6 +606,52 @@ mod tests {
             note: String::new(),
             revealed_in_plan: false,
         }
+    }
+
+    #[test]
+    fn applying_shared_changes_keeps_device_preferences_and_persists_the_new_baseline() {
+        let mut state = AppState::default();
+        state.apply(AppAction::AddHeading("Groceries".to_owned()));
+        state.apply(AppAction::AddItem("Milk".to_owned()));
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Plan,
+        });
+        state.apply(AppAction::ToggleHeading {
+            id: 1,
+            section: ListSection::Shop,
+        });
+        let mut incoming = state.clone();
+        if let PlanEntry::Heading {
+            collapsed_plan,
+            collapsed_shop,
+            ..
+        } = &mut incoming.plan_entries[0]
+        {
+            *collapsed_plan = false;
+            *collapsed_shop = false;
+        }
+        if let PlanEntry::Item { note, .. } = &mut incoming.plan_entries[1] {
+            *note = "Shared note".to_owned();
+        }
+        let connection = SharedConnection {
+            invitation: "test invitation".to_owned(),
+            base: serde_json::json!({"acknowledged":"snapshot"}),
+        };
+        incoming.shared_list = Some(connection.clone());
+        state.apply(AppAction::ApplyShared(Box::new(incoming)));
+        assert!(matches!(
+            state.plan_entries[0],
+            PlanEntry::Heading {
+                collapsed_plan: true,
+                collapsed_shop: true,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&state.plan_entries[1], PlanEntry::Item { note, .. } if note == "Shared note")
+        );
+        assert_eq!(state.shared_list, Some(connection));
     }
 
     #[test]

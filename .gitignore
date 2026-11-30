@@ -1,3 +1,7 @@
 /target
 /pkg
 /certs
+/assets/sharing-service.gs
+
+# Google OAuth downloads contain a client secret; only the public client ID belongs in the app.
+client_secret*.json

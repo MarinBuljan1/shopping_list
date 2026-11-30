@@ -45,7 +45,7 @@ if errorlevel 1 (
 start "" /b cmd /d /c "call sass --watch --no-source-map static/style.scss:static/style.css"
 
 :: Watch and rebuild the Yew project, syncing docs afterward
-start "" /b cargo watch --postpone -w src -w Cargo.toml -s "build_and_sync.bat"
+start "" /b cargo watch --postpone -w src -w apps_script -w scripts -w Cargo.toml -s "build_and_sync.bat"
 
 :: Watch for asset and static changes to keep docs in sync
 start "" /b cargo watch --postpone -w static -w icons -w assets -w index.html -w manifest.json -s "sync_docs.bat"

@@ -79,6 +79,89 @@ textarea:focus-visible {
     padding: 28px 16px calc(116px + env(safe-area-inset-bottom));
 }
 
+.list-editing {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+
+.plan-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.share-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    padding: 8px;
+    border: 1px solid $line;
+    border-radius: 50%;
+    background: $surface;
+    color: $green;
+    cursor: pointer;
+    font-size: 1.5rem;
+
+    &:hover { background: $green-soft; }
+    &.needs-attention { border-color: $amber; color: $amber; }
+}
+
+.sharing {
+    width: min(540px, calc(100% - 32px));
+    max-height: calc(100dvh - 48px);
+    padding: 22px;
+    border: 1px solid $line;
+    border-radius: $radius;
+    background: $surface;
+    color: $ink;
+    box-shadow: $shadow;
+    overscroll-behavior: contain;
+
+    &::backdrop { background: rgba($ink, 0.45); }
+    &__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    h2 { flex: 1; margin: 0; font-size: 1.35rem; }
+    &__back {
+        min-height: 44px;
+        padding: 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: $green;
+        cursor: pointer;
+        &:hover { background: $green-soft; }
+    }
+    ol, ul { margin: 0; padding-left: 22px; font-size: 0.9rem; line-height: 1.6; }
+    li + li { margin-top: 8px; }
+    code { overflow-wrap: anywhere; }
+    label { font-size: 0.9rem; line-height: 1.4; }
+    textarea {
+        width: 100%;
+        min-width: 0;
+        padding: 10px;
+        border: 1px solid $line;
+        border-radius: 9px;
+        background: $surface-strong;
+        color: $ink;
+        font-size: 1rem;
+        resize: vertical;
+        overflow-wrap: anywhere;
+    }
+    a { color: $green; overflow-wrap: anywhere; }
+    a:focus-visible, summary:focus-visible { outline: 3px solid rgba($green-bright, 0.4); outline-offset: 3px; }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    &__body, &__join, &__help { display: grid; gap: 12px; min-width: 0; padding-top: 16px; }
+    &__join, &__help { border-top: 1px solid $line; }
+    p { margin: 0; color: $muted; font-size: 0.9rem; line-height: 1.5; }
+    &__status.is-error { color: $red; }
+    &__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    summary { padding: 10px 0; color: $green; cursor: pointer; }
+}
+
 .view {
     animation: view-in 180ms ease-out;
 }

@@ -41,12 +41,13 @@ fn parse_saved_state(serialized: Option<&str>, today: DateValue) -> Result<AppSt
 
     let version: StoredVersion =
         serde_json::from_str(serialized).map_err(|_| StorageError::Parse)?;
-    if !matches!(version.schema_version, 1 | 2) {
+    if !matches!(version.schema_version, 1..=3) {
         return Err(StorageError::UnsupportedSchema(version.schema_version));
     }
     let mut state: AppState = serde_json::from_str(serialized).map_err(|_| StorageError::Parse)?;
     // Version 1 headings were all top-level and expanded. Serde supplies those
-    // defaults; keep all IDs, notes, shopping choices, and expiry records intact.
+    // defaults. Version 3 adds optional shared-list metadata. Keep all existing
+    // IDs, notes, shopping choices, and expiry records intact.
     state.schema_version = SCHEMA_VERSION;
     crate::outline::normalize_levels(&mut state.plan_entries);
     state.prepare_for_today(today);
@@ -87,7 +88,7 @@ mod tests {
 
     #[test]
     fn rejects_unknown_versions_before_parsing_their_contents() {
-        for version in [0, 3, 256] {
+        for version in [0, 4, 256] {
             let serialized = format!(r#"{{"schema_version":{version},"future_field":true}}"#);
             assert_eq!(
                 parse_saved_state(Some(&serialized), today()),
@@ -192,6 +193,39 @@ mod tests {
                     revealed_in_plan: false,
                 },
             ],
+            ..AppState::default()
+        };
+        let serialized = serde_json::to_string(&state).unwrap();
+        assert_eq!(parse_saved_state(Some(&serialized), today()), Ok(state));
+    }
+
+    #[test]
+    fn version_two_lists_migrate_without_enabling_sharing() {
+        let serialized = r#"{"schema_version":2,"next_id":2,"plan_entries":[{"Item":{"id":1,"name":"Milk","needed":false,"default_expiry_days":null,"note":"Keep this"}}],"shop_items":[],"expiry_items":[]}"#;
+        let loaded = parse_saved_state(Some(serialized), today()).unwrap();
+        assert_eq!(loaded.schema_version, SCHEMA_VERSION);
+        assert_eq!(loaded.shared_list, None);
+        assert!(
+            matches!(&loaded.plan_entries[0], PlanEntry::Item { id: 1, note, .. } if note == "Keep this")
+        );
+    }
+
+    #[test]
+    fn shared_baseline_and_unsynced_edits_round_trip_in_the_same_saved_value() {
+        let state = AppState {
+            next_id: 2,
+            plan_entries: vec![PlanEntry::Item {
+                id: 1,
+                name: "Milk".to_owned(),
+                needed: false,
+                default_expiry_days: None,
+                note: "Unsynced change".to_owned(),
+                revealed_in_plan: false,
+            }],
+            shared_list: Some(crate::model::SharedConnection {
+                invitation: "test invitation".to_owned(),
+                base: serde_json::json!({"schema_version":2,"plan_entries":[]}),
+            }),
             ..AppState::default()
         };
         let serialized = serde_json::to_string(&state).unwrap();

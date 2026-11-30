@@ -1,11 +1,13 @@
 mod components;
 mod date;
+mod entry_ids;
 mod model;
 mod outline;
+mod sharing;
 mod storage;
 mod storage_access;
 
-use components::{ExpiryView, PlanView, ShopView};
+use components::{ExpiryView, PlanView, SharingPanel, ShopView};
 use date::DateValue;
 use gloo_timers::callback::Timeout;
 use model::{AppAction, AppState};
@@ -83,8 +85,33 @@ struct ShoppingAppProps {
 fn shopping_app(props: &ShoppingAppProps) -> Html {
     let initial_state = props.initial_state.clone();
     let state = use_reducer(move || initial_state);
+    let sharing = sharing::use_sharing(state.clone());
     let storage_failed = use_state(|| false);
     let active_tab = use_state(|| Tab::Plan);
+    let sharing_open = use_state(|| false);
+    let open_sharing = {
+        let open = sharing_open.clone();
+        Callback::from(move |_| open.set(true))
+    };
+    let close_sharing = {
+        let open = sharing_open.clone();
+        Callback::from(move |_| open.set(false))
+    };
+    {
+        let open = sharing_open.clone();
+        use_effect_with_deps(
+            move |(pending, phase): &(String, sharing::SharingPhase)| {
+                if !pending.is_empty() || *phase == sharing::SharingPhase::Conflict {
+                    open.set(true);
+                }
+                || ()
+            },
+            (
+                sharing.status.pending_invitation.clone(),
+                sharing.status.phase.clone(),
+            ),
+        );
+    }
 
     {
         let storage_failed = storage_failed.clone();
@@ -134,11 +161,14 @@ fn shopping_app(props: &ShoppingAppProps) -> Html {
             }
 
             <main class="app-content">
+                <SharingPanel open={*sharing_open} on_close={close_sharing} status={sharing.status.clone()} on_command={sharing.command.clone()} />
+                <fieldset class="list-editing" disabled={sharing.status.blocks_editing()}>
                 { match *active_tab {
-                    Tab::Plan => html! { <PlanView state={state.clone()} /> },
+                    Tab::Plan => html! { <PlanView state={state.clone()} on_share={open_sharing} sharing_open={*sharing_open} sharing_attention={matches!(sharing.status.phase, sharing::SharingPhase::Error | sharing::SharingPhase::Conflict)} /> },
                     Tab::Shop => html! { <ShopView state={state.clone()} /> },
                     Tab::Expiry => html! { <ExpiryView state={state.clone()} /> },
                 } }
+                </fieldset>
             </main>
 
             if let Some(undo) = &state.undo_expiry {

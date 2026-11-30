@@ -62,6 +62,148 @@ textarea:focus-visible {
   padding: 28px 16px calc(116px + env(safe-area-inset-bottom));
 }
 
+.list-editing {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.plan-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.share-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 8px;
+  border: 1px solid #deddd3;
+  border-radius: 50%;
+  background: #fffdf8;
+  color: #24583a;
+  cursor: pointer;
+  font-size: 1.5rem;
+}
+.share-button:hover {
+  background: #dfeade;
+}
+.share-button.needs-attention {
+  border-color: #b96f18;
+  color: #b96f18;
+}
+
+.sharing {
+  width: min(540px, 100% - 32px);
+  max-height: calc(100dvh - 48px);
+  padding: 22px;
+  border: 1px solid #deddd3;
+  border-radius: 18px;
+  background: #fffdf8;
+  color: #20251f;
+  box-shadow: 0 10px 30px rgba(47, 54, 45, 0.08);
+  overscroll-behavior: contain;
+}
+.sharing::backdrop {
+  background: rgba(32, 37, 31, 0.45);
+}
+.sharing__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sharing h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.35rem;
+}
+.sharing__back {
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #24583a;
+  cursor: pointer;
+}
+.sharing__back:hover {
+  background: #dfeade;
+}
+.sharing ol, .sharing ul {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+.sharing li + li {
+  margin-top: 8px;
+}
+.sharing code {
+  overflow-wrap: anywhere;
+}
+.sharing label {
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+.sharing textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #deddd3;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #20251f;
+  font-size: 1rem;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+.sharing a {
+  color: #24583a;
+  overflow-wrap: anywhere;
+}
+.sharing a:focus-visible, .sharing summary:focus-visible {
+  outline: 3px solid rgba(60, 128, 85, 0.4);
+  outline-offset: 3px;
+}
+.sharing button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.sharing__body, .sharing__join, .sharing__help {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-top: 16px;
+}
+.sharing__join, .sharing__help {
+  border-top: 1px solid #deddd3;
+}
+.sharing p {
+  margin: 0;
+  color: #687066;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.sharing__status.is-error {
+  color: #a63e35;
+}
+.sharing__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sharing summary {
+  padding: 10px 0;
+  color: #24583a;
+  cursor: pointer;
+}
+
 .view {
   animation: view-in 180ms ease-out;
 }

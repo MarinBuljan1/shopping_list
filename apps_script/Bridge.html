@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Shopping list connection</title></head>
+<body><p>Shopping list sharing service. You can return to the app.</p>
+<script>
+(() => {
+    const settings = /*BRIDGE_SETTINGS*/null;
+    if (!settings) return;
+    const channel = "shopping-list-sharing-v1";
+    // HtmlService adds its own sandbox frame. Send readiness up the ancestor
+    // chain using the exact app origin, rather than assuming one iframe layer.
+    let ancestor = window.parent;
+    for (let depth = 0; depth < 8; depth++) {
+        ancestor.postMessage({ channel, nonce: settings.nonce, type: "ready" }, settings.origin);
+        if (ancestor === ancestor.parent) break;
+        ancestor = ancestor.parent;
+    }
+    window.addEventListener("message", event => {
+        const message = event.data;
+        if (event.origin !== settings.origin || !message || message.channel !== channel
+            || message.nonce !== settings.nonce || message.type !== "request"
+            || !Number.isSafeInteger(message.id)) return;
+        const reply = result => event.source.postMessage({ channel, nonce: settings.nonce,
+            type: "response", id: message.id, result }, settings.origin);
+        google.script.run.withSuccessHandler(reply).withFailureHandler(() => reply({
+            ok: false, code: "authorization", message: "The owner needs to approve the sharing script in Google before this list can sync."
+        })).handleSharedRequest(message.request);
+    });
+})();
+</script></body></html>

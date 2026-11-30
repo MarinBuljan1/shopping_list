@@ -37,6 +37,9 @@ struct DragOrigin {
 
 #[derive(Properties, PartialEq)]
 pub struct PlanViewProps {
+    pub on_share: Callback<MouseEvent>,
+    pub sharing_open: bool,
+    pub sharing_attention: bool,
     pub state: UseReducerHandle<AppState>,
 }
 
@@ -203,7 +206,15 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
             <header class="view-header">
                 <div>
                     <p class="eyebrow">{ "Next shop" }</p>
-                    <h1 id="plan-title">{ "Plan" }</h1>
+                    <div class="plan-title">
+                        <h1 id="plan-title">{ "Plan" }</h1>
+                        <button type="button" class={classes!("share-button", props.sharing_attention.then_some("needs-attention"))} aria-label="Share list" title="Share list" aria-haspopup="dialog" aria-controls="sharing-dialog" aria-expanded={props.sharing_open.to_string()} onclick={props.on_share.clone()}>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                <path d="M8 10.5l8-5M8 13.5l8 5" />
+                                <circle cx="5" cy="12" r="3" /><circle cx="19" cy="4" r="3" /><circle cx="19" cy="20" r="3" />
+                            </svg>
+                        </button>
+                    </div>
                 </div>
                 <span class="count-badge">
                     { props.state.plan_entries.iter().filter(|entry| matches!(entry, PlanEntry::Item { needed: true, .. })).count() }
