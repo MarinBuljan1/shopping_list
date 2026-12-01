@@ -1,7 +1,7 @@
 import { canonicalState, emptyState, sameState } from "./schema.mjs";
 import { decodeInvitation, encodeInvitation, invitationLink } from "./invitations.mjs";
 import { SheetTransport } from "./transport.mjs";
-import { provisionSharing, setupCheckpoint, clearSetupCheckpoint } from "./google.mjs";
+import { prepareGoogleSignIn, provisionSharing, setupCheckpoint, clearSetupCheckpoint } from "./google.mjs";
 import { SyncSession, validSnapshot } from "./sync.mjs";
 
 class SharingClient {
@@ -21,6 +21,7 @@ class SharingClient {
         this.setup = null;
         this.hasBackup = false;
         this.setupIssue = "";
+        this.requestGoogleToken = null;
         this.timer = null;
         try {
             const fragment = new URLSearchParams(location.hash.slice(1));
@@ -169,7 +170,20 @@ class SharingClient {
                 this.setupIssue = "";
                 this.report("setup", "Preparing Google setup…");
                 this.setupAbort = new AbortController();
-                this.setup = await provisionSharing({ appUrl: this.appUrl, signal: this.setupAbort.signal },
+                this.setup = setupCheckpoint();
+                const deployed = this.setup?.endpoint && !this.setup.existing && this.setup.mode === "app";
+                if (!deployed && !this.requestGoogleToken) {
+                    const requestToken = await prepareGoogleSignIn(this.appUrl, this.setupAbort.signal);
+                    if (!this.closed) {
+                        this.requestGoogleToken = requestToken;
+                        this.report("sign_in", "Tap Sign in with Google to create your shared list.");
+                    }
+                    return;
+                }
+                // Keep this call before the first await: mobile browsers require
+                // the popup to open directly within the user's button tap.
+                const tokenRequest = deployed ? null : this.requestGoogleToken();
+                this.setup = await provisionSharing({ appUrl: this.appUrl, signal: this.setupAbort.signal, tokenRequest },
                     message => this.report("setup", message), () => this.closed);
                 const invitation = { v: 1, endpoint: this.setup.endpoint, secret: this.setup.secret, sheet_id: this.setup.sheet_id };
                 await this.connect(invitation, "app");
@@ -203,6 +217,7 @@ class SharingClient {
                 clearSetupCheckpoint();
                 this.setup = null;
                 this.setupIssue = "";
+                this.requestGoogleToken = null;
                 this.pendingInvitation = "";
                 this.report("local", "Unfinished setup was cleared. Any Google files already created have been kept in your account.");
             } else if (name === "restore_backup") {

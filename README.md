@@ -148,7 +148,9 @@ Google references: [browser authorization](https://developers.google.com/identit
 1. Use the published HTTPS app address for real sharing. A list created from
    localhost is tied to that origin and its invite will point to localhost.
 2. Click the share icon beside **Plan**, then **Create shared list**. This starts
-   Google sign-in and creates a new Sheet using the current app list.
+   preparing Google sign-in. When ready, tap **Sign in with Google** to create a
+   new Sheet using the current app list. The popup opens directly from that tap
+   so mobile browsers can preserve user activation.
 3. Choose the Google account that will own the Sheet and sharing service, and
    approve the requested permissions. The app attempts setup immediately.
 4. If Google reports that account API access is restricted, the dialog links to

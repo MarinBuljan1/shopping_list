@@ -35,7 +35,8 @@ function loadIdentity() {
     });
     return identityLoaded;
 }
-async function accessToken(appUrl, signal) {
+// Load configuration and GIS separately from the tap that opens the popup.
+export async function prepareGoogleSignIn(appUrl, signal) {
     const configResponse = await setupFetch(new URL("assets/google-client.json", appUrl), { cache: "no-store", credentials: "omit" }, signal);
     if (!configResponse.ok) throw new Error("Google sharing configuration could not load.");
     const config = await configResponse.json();
@@ -43,14 +44,16 @@ async function accessToken(appUrl, signal) {
         throw setupError("configuration", "Google sign-in is not configured for this app yet. The app owner needs to add a public OAuth web client ID to assets/google-client.json; see the Google sharing setup instructions.");
     }
     await loadIdentity();
-    return new Promise((resolve, reject) => {
+    return () => new Promise((resolve, reject) => {
         const client = google.accounts.oauth2.initTokenClient({ client_id: config.client_id, scope: SCOPES.join(" "),
             callback: response => {
                 if (!response.access_token || response.error) return reject(setupError("sign_in", "Sign in with Google and approve access to create your shared list."));
                 if (!google.accounts.oauth2.hasGrantedAllScopes(response, ...SCOPES)) return reject(setupError("sign_in", "Approve the requested Google permissions to create your shared list."));
                 resolve(response.access_token);
             },
-            error_callback: () => reject(setupError("sign_in", "Continue with Google sign-in to create your shared list. If the sign-in window did not open, allow popups and try again.")),
+            error_callback: error => reject(setupError("sign_in", error?.type === "popup_failed_to_open"
+                ? "Your browser blocked Google sign-in. Allow popups for this site, then tap Sign in with Google again."
+                : "Continue with Google sign-in to create your shared list. If the sign-in window did not open, allow popups and try again.")),
         });
         client.requestAccessToken({ prompt: "select_account" });
     });
@@ -90,7 +93,7 @@ function saveCheckpoint(checkpoint) { localStorage.setItem(CHECKPOINT_KEY, JSON.
 export function clearSetupCheckpoint() { localStorage.removeItem(CHECKPOINT_KEY); }
 // OAuth tokens stay in this function's memory and are never persisted or shared.
 // Every completed creation step is checkpointed before the next Google request.
-export async function provisionSharing({ appUrl, signal }, progress, isCancelled) {
+export async function provisionSharing({ appUrl, signal, tokenRequest }, progress, isCancelled) {
     let checkpoint = setupCheckpoint();
     // Older import/empty setups must never be reused for the new Create action.
     if (checkpoint && (checkpoint.existing || checkpoint.mode !== "app")) checkpoint = null;
@@ -101,7 +104,8 @@ export async function provisionSharing({ appUrl, signal }, progress, isCancelled
     if (checkpoint.origin !== new URL(appUrl).origin) throw new Error("Continue setup from the same app address where it began.");
     if (checkpoint.endpoint) return checkpoint;
     progress("Opening Google sign-in…");
-    const token = await accessToken(appUrl, signal);
+    const token = await tokenRequest;
+    if (typeof token !== "string" || !token) throw setupError("sign_in", "Tap Sign in with Google to create your shared list.");
     const request = async (url, method, body) => {
         if (isCancelled()) throw new Error("Setup was closed. Continue setup to resume its completed steps.");
         return googleRequest(token, url, method, body, signal);

@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { provisionSharing, setupCheckpoint } from "../src/sharing/google.mjs";
+import { provisionSharing as provisionGoogleSharing, prepareGoogleSignIn, setupCheckpoint } from "../src/sharing/google.mjs";
+
+// API-boundary tests explicitly prepare sign-in before starting provisioning.
+async function provisionSharing(choices, progress, isCancelled) {
+    const saved = setupCheckpoint();
+    const tokenRequest = saved?.endpoint ? null : (await prepareGoogleSignIn(choices.appUrl))();
+    return provisionGoogleSharing({ ...choices, tokenRequest }, progress, isCancelled);
+}
+
+async function createList(browser) {
+    await browser.client.command("create", "{}");
+    if (browser.statuses.at(-1).phase === "sign_in") await browser.client.command("create", "{}");
+}
 
 function googleBoundary(context, overrides = {}) {
     const previous = new Map(["localStorage", "google", "fetch"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -9,7 +21,12 @@ function googleBoundary(context, overrides = {}) {
     const install = (key, value) => Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     install("localStorage", { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) });
     install("google", { accounts: { oauth2: { hasGrantedAllScopes: () => true,
-        initTokenClient: options => ({ requestAccessToken: () => overrides.signInClosed ? options.error_callback() : options.callback({ access_token: "test-token" }) }),
+        initTokenClient: options => ({ requestAccessToken: () => {
+            overrides.onSignIn?.();
+            if (overrides.popupBlocked) options.error_callback({ type: "popup_failed_to_open" });
+            else if (overrides.signInClosed) options.error_callback({ type: "popup_closed" });
+            else options.callback({ access_token: "test-token" });
+        } }),
     } } });
     install("fetch", async (url, options = {}) => {
         url = String(url);
@@ -162,9 +179,9 @@ async function sharedClient(context, overrides = {}) {
     return { client, statuses, applied, calls, local, sheet, ...boundary };
 }
 
-test("Create signs in, initializes a new Sheet from local data, and returns an invitation without another action", async context => {
+test("Create prepares sign-in, then initializes a new Sheet and returns an invitation after sign-in", async context => {
     const browser = await sharedClient(context);
-    await browser.client.command("create", JSON.stringify({ mode: "sheet", sheet: "existing_sheet_12345" }));
+    await createList(browser);
     assert.equal(browser.statuses.at(-1).phase, "connected");
     assert.match(browser.statuses.at(-1).invitation, /#share=/);
     assert.deepEqual(browser.sheet.state, browser.local);
@@ -188,13 +205,13 @@ test("Join always imports the remote list, keeps a local backup, and never initi
 test("owner approval is requested only after a failed connection and retry reuses the deployed service", async context => {
     const browser = await sharedClient(context);
     browser.sheet.blocked = true;
-    await browser.client.command("create", "{}");
+    await createList(browser);
     assert.equal(browser.statuses.at(-1).phase, "approval");
     assert.equal(browser.statuses.at(-1).setup_issue, "authorization");
     assert.equal(browser.applied.length, 0);
     const count = browser.requests.length;
     browser.sheet.blocked = false;
-    await browser.client.command("create", "{}");
+    await createList(browser);
     assert.equal(browser.statuses.at(-1).phase, "connected");
     assert.equal(browser.statuses.at(-1).setup_issue, "");
     assert.equal(browser.requests.length, count);
@@ -206,11 +223,11 @@ test("account API restriction exposes settings guidance and Try again completes 
     const browser = await sharedClient(context, { fetch: url => {
         if (restricted && url.endsWith("/projects")) return Response.json({ error: { message: "User has not enabled the Apps Script API" } }, { status: 403 });
     } });
-    await browser.client.command("create", "{}");
+    await createList(browser);
     assert.equal(browser.statuses.at(-1).setup_issue, "api_access");
     assert.equal(browser.applied.length, 0);
     restricted = false;
-    await browser.client.command("create", "{}");
+    await createList(browser);
     assert.equal(browser.statuses.at(-1).phase, "connected");
     assert.equal(browser.requests.filter(request => request.url.endsWith("/spreadsheets")).length, 1);
 });
@@ -220,7 +237,7 @@ test("Back clears unfinished setup and its status so a fresh creation can start"
     const browser = await sharedClient(context, { fetch: url => {
         if (url.endsWith("/deployments")) return Response.json({ error: { status: "TEMPORARY" } }, { status: 503 });
     } });
-    await browser.client.command("create", "{}");
+    await createList(browser);
     const firstSecret = setupCheckpoint().secret;
     assert.equal(browser.statuses.at(-1).phase, "error");
     await browser.client.command("cancel_setup", "{}");
@@ -230,17 +247,48 @@ test("Back clears unfinished setup and its status so a fresh creation can start"
     assert.equal(browser.statuses.at(-1).pending_invitation, "");
     assert.equal(browser.statuses.at(-1).can_resume, false);
     assert.deepEqual(browser.client.local, browser.local);
-    await browser.client.command("create", "{}");
+    await createList(browser);
     assert.notEqual(setupCheckpoint().secret, firstSecret);
     assert.equal(browser.requests.filter(request => request.url.endsWith("/spreadsheets")).length, 2);
 });
 
 test("closing sign-in returns neutral sign-in guidance and leaves the list untouched", async context => {
     const browser = await sharedClient(context, { signInClosed: true });
-    await browser.client.command("create", "{}");
+    await createList(browser);
     assert.equal(browser.statuses.at(-1).setup_issue, "sign_in");
     assert.match(browser.statuses.at(-1).message, /Continue with Google sign-in/);
     assert.deepEqual(browser.client.local, browser.local);
+    assert.equal(browser.applied.length, 0);
+    assert.equal(browser.requests.some(request => request.url.includes("googleapis.com")), false);
+});
+
+
+test("the sign-in tap opens Google synchronously without another configuration fetch", async context => {
+    let inTap = false;
+    let popupCalls = 0;
+    const browser = await sharedClient(context, { onSignIn: () => {
+        assert.equal(inTap, true, "The popup must be requested before the tap handler returns");
+        popupCalls++;
+    } });
+    await browser.client.command("create", "{}");
+    assert.equal(browser.statuses.at(-1).phase, "sign_in");
+    assert.equal(popupCalls, 0);
+    assert.equal(browser.requests.some(request => request.url.includes("googleapis.com")), false);
+    const configFetches = browser.requests.filter(request => request.url.endsWith("google-client.json")).length;
+    inTap = true;
+    const signingIn = browser.client.command("create", "{}");
+    inTap = false;
+    assert.equal(popupCalls, 1);
+    await signingIn;
+    assert.equal(browser.statuses.at(-1).phase, "connected");
+    assert.equal(browser.requests.filter(request => request.url.endsWith("google-client.json")).length, configFetches);
+});
+
+test("blocked mobile popups return actionable sign-in guidance without creating Google files", async context => {
+    const browser = await sharedClient(context, { popupBlocked: true });
+    await createList(browser);
+    assert.equal(browser.statuses.at(-1).setup_issue, "sign_in");
+    assert.match(browser.statuses.at(-1).message, /browser blocked Google sign-in/);
     assert.equal(browser.applied.length, 0);
     assert.equal(browser.requests.some(request => request.url.includes("googleapis.com")), false);
 });

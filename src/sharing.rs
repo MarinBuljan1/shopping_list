@@ -29,6 +29,7 @@ pub enum SharingPhase {
     Local,
     Connecting,
     Setup,
+    SignIn,
     Approval,
     Syncing,
     Connected,

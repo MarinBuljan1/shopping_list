@@ -200,7 +200,7 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
                                         <a href={props.status.editor_url.clone()} target="_blank" rel="noopener noreferrer">{ "Open script editor" }</a>
                                     </div>
                                 }
-                                <button type="button" class="button button--quiet" disabled={busy} onclick={create}>{ if busy { "Setting up sharing..." } else { "Try again" } }</button>
+                                <button type="button" class="button button--quiet" disabled={busy} onclick={create}>{ if busy { "Setting up sharing..." } else if props.status.phase == SharingPhase::SignIn || issue == "sign_in" { "Sign in with Google" } else { "Try again" } }</button>
                             </>
                         },
                     } }
