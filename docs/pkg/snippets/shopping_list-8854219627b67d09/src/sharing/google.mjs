@@ -4,6 +4,17 @@ const SCOPES = ["https://www.googleapis.com/auth/spreadsheets", "https://www.goo
 const CHECKPOINT_KEY = "shopping-list-google-setup-v1";
 let identityLoaded;
 
+// Bump when unfinished setups must reinstall the generated service before use.
+export const SHARING_SERVICE_VERSION = 2;
+
+function browserTimeZone() {
+    try {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (typeof zone === "string" && zone.trim()) return zone.trim();
+    } catch { /* Older browsers may not expose an Intl time zone. */ }
+    return "Etc/UTC";
+}
+
 function setupError(code, message) { return Object.assign(new Error(message), { code }); }
 
 async function setupFetch(url, options = {}, signal) {
@@ -64,9 +75,9 @@ async function googleRequest(token, url, method, body, signal) {
     }, body: JSON.stringify(body) }, signal);
     if (!response.ok) {
         const error = await response.json().catch(() => ({}));
+        const message = typeof error.error?.message === "string" ? error.error.message.slice(0, 2000) : "";
         if (response.status === 401) throw new Error("Google authorization expired. Continue setup and sign in again; completed steps are saved.");
         if (response.status === 403) {
-            const message = typeof error.error?.message === "string" ? error.error.message.slice(0, 2000) : "";
             if (/script\.google\.com\/home\/usersettings|user has not enabled.*(?:apps )?script api|apps script api.*disabled.*user/i.test(message)) {
                 throw setupError("api_access", "Google requires Apps Script API access for your account. Enable it in your Apps Script settings, then try again.");
             }
@@ -74,7 +85,8 @@ async function googleRequest(token, url, method, body, signal) {
             const reason = message ? " Google's reason: " + message : " Google did not provide a detailed reason.";
             throw setupError("permission", `Google denied ${service} setup access.${reason} Check that the app's Google Cloud project has this API enabled and the requested permissions approved. Work or school policies may restrict deployment.`);
         }
-        throw new Error(`Google setup failed (${response.status}). Completed steps are saved; continue setup to retry.`);
+        const service = new URL(url).hostname === "sheets.googleapis.com" ? "Google Sheets" : "Apps Script";
+        throw new Error(`${service} setup failed (${response.status}).${message ? " Google's reason: " + message : ""} Completed steps are saved; continue setup to retry.`);
     }
     return response.json();
 }
@@ -102,6 +114,15 @@ export async function provisionSharing({ appUrl, signal, tokenRequest }, progres
         saveCheckpoint(checkpoint);
     }
     if (checkpoint.origin !== new URL(appUrl).origin) throw new Error("Continue setup from the same app address where it began.");
+    // A deployed version is immutable. Upgrade only unfinished setup, retaining
+    // the Sheet, script project, and invitation credential already created.
+    if (checkpoint.service_version !== SHARING_SERVICE_VERSION) {
+        checkpoint.content_uploaded = false;
+        delete checkpoint.version;
+        delete checkpoint.endpoint;
+        checkpoint.service_version = SHARING_SERVICE_VERSION;
+        saveCheckpoint(checkpoint);
+    }
     if (checkpoint.endpoint) return checkpoint;
     progress("Opening Google sign-in…");
     const token = await tokenRequest;
@@ -129,8 +150,9 @@ export async function provisionSharing({ appUrl, signal, tokenRequest }, progres
         const sourceResponse = await setupFetch(new URL("assets/sharing-service.gs", appUrl), { credentials: "omit", cache: "no-store" }, signal);
         if (!sourceResponse.ok) throw new Error("The sharing service build is missing. Rebuild and deploy the app, then continue setup.");
         const source = await sourceResponse.text();
-        const settings = { spreadsheet_id: checkpoint.sheet_id, secret_hash: await sha256(checkpoint.secret), allowed_origin: checkpoint.origin };
-        const manifest = { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Etc/UTC", runtimeVersion: "V8",
+        const timeZone = browserTimeZone();
+        const settings = { spreadsheet_id: checkpoint.sheet_id, secret_hash: await sha256(checkpoint.secret), allowed_origin: checkpoint.origin, time_zone: timeZone };
+        const manifest = { timeZone, runtimeVersion: "V8",
             exceptionLogging: "NONE", oauthScopes: [SCOPES[0]],
             webapp: { access: "ANYONE_ANONYMOUS", executeAs: "USER_DEPLOYING" } };
         await request(projectUrl + "/content", "PUT", { files: [

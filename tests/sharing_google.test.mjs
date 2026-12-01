@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { provisionSharing as provisionGoogleSharing, prepareGoogleSignIn, setupCheckpoint } from "../src/sharing/google.mjs";
+import { provisionSharing as provisionGoogleSharing, prepareGoogleSignIn, setupCheckpoint, SHARING_SERVICE_VERSION } from "../src/sharing/google.mjs";
 
 // API-boundary tests explicitly prepare sign-in before starting provisioning.
 async function provisionSharing(choices, progress, isCancelled) {
     const saved = setupCheckpoint();
-    const tokenRequest = saved?.endpoint ? null : (await prepareGoogleSignIn(choices.appUrl))();
+    const tokenRequest = saved?.endpoint && saved.service_version === SHARING_SERVICE_VERSION ? null : (await prepareGoogleSignIn(choices.appUrl))();
     return provisionGoogleSharing({ ...choices, tokenRequest }, progress, isCancelled);
 }
 
@@ -15,10 +15,13 @@ async function createList(browser) {
 }
 
 function googleBoundary(context, overrides = {}) {
-    const previous = new Map(["localStorage", "google", "fetch"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    const previous = new Map(["localStorage", "google", "fetch", "Intl"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
     const values = new Map();
     const requests = [];
     const install = (key, value) => Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    if (Object.hasOwn(overrides, "timeZone")) install("Intl", {
+        DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: overrides.timeZone }) }),
+    });
     install("localStorage", { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) });
     install("google", { accounts: { oauth2: { hasGrantedAllScopes: () => true,
         initTokenClient: options => ({ requestAccessToken: () => {
@@ -291,4 +294,31 @@ test("blocked mobile popups return actionable sign-in guidance without creating 
     assert.match(browser.statuses.at(-1).message, /browser blocked Google sign-in/);
     assert.equal(browser.applied.length, 0);
     assert.equal(browser.requests.some(request => request.url.includes("googleapis.com")), false);
+});
+
+
+test("non-string browser time zones never enter the Google manifest or service configuration", async context => {
+    const boundary = googleBoundary(context, { timeZone: { invalid: true } });
+    await provisionSharing(choices, () => {}, () => false);
+    const upload = JSON.parse(boundary.requests.find(request => request.url.endsWith("/content")).body);
+    const manifest = JSON.parse(upload.files.find(file => file.name === "appsscript").source);
+    assert.equal(manifest.timeZone, "Etc/UTC");
+    assert.match(upload.files.find(file => file.name === "Code").source, /"time_zone":"Etc\/UTC"/);
+});
+
+test("retry upgrades an older unfinished service without duplicating the Sheet or script", async context => {
+    const boundary = googleBoundary(context);
+    const first = await provisionSharing(choices, () => {}, () => false);
+    const old = { ...first };
+    delete old.service_version;
+    boundary.values.set("shopping-list-google-setup-v1", JSON.stringify(old));
+    const updated = await provisionSharing(choices, () => {}, () => false);
+    assert.equal(updated.service_version, SHARING_SERVICE_VERSION);
+    assert.equal(updated.sheet_id, first.sheet_id);
+    assert.equal(updated.script_id, first.script_id);
+    assert.equal(updated.secret, first.secret);
+    assert.equal(boundary.requests.filter(request => request.url.endsWith("/spreadsheets")).length, 1);
+    assert.equal(boundary.requests.filter(request => request.url.endsWith("/projects")).length, 1);
+    assert.equal(boundary.requests.filter(request => request.url.endsWith("/content")).length, 2);
+    assert.equal(boundary.requests.filter(request => request.url.endsWith("/deployments")).length, 2);
 });

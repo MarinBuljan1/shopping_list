@@ -27,8 +27,16 @@ function allowed_(secret) {
     for (let index = 0; index < actual.length; index++) difference |= actual.charCodeAt(index) ^ expected.charCodeAt(index);
     return difference === 0;
 }
+// Google date formatting requires a primitive string. Retain the creator's
+// configured zone when a script/Sheet setting is unavailable, with UTC as a
+// final fallback.
+function timeZone_(value) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+    const configured = SHARED_LIST_CONFIG.time_zone;
+    return typeof configured === "string" && configured.trim() ? configured.trim() : "Etc/UTC";
+}
 function today_() {
-    const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+    const day = Utilities.formatDate(new Date(), timeZone_(Session.getScriptTimeZone()), "yyyy-MM-dd");
     return Math.floor(Date.parse(day + "T00:00:00Z") / 86400000);
 }
 function cells_(sheet, zone) {
@@ -37,7 +45,7 @@ function cells_(sheet, zone) {
     const range = sheet.getRange(1, 1, sheet.getLastRow(), 10);
     const rows = range.getValues().map(function(row) {
         return row.map(function(cell) {
-            return cell instanceof Date ? Utilities.formatDate(cell, zone, "yyyy-MM-dd") : cell;
+            return cell instanceof Date ? Utilities.formatDate(cell, timeZone_(zone), "yyyy-MM-dd") : cell;
         });
     });
     return { rows: rows, formulas: range.getFormulas().some(function(row) { return row.some(Boolean); }) };

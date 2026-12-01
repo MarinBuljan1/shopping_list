@@ -170,7 +170,9 @@ Google references: [browser authorization](https://developers.google.com/identit
    another person join without signing into Google.
 
 Setup progress is saved on this device after each completed Google API step.
-**Try again** resumes the same new Sheet and script. A legacy unfinished import
+**Try again** resumes the same new Sheet and script. If an unfinished setup
+uses an older service build, retry installs and deploys the updated service
+without creating another Sheet or script project. A legacy unfinished import
 or empty-list setup is replaced with a new setup so Create always uses app data
 and a new Sheet. **Back** returns to the start page and clears unfinished setup; this keeps
 any Google files already created in the owner's account.

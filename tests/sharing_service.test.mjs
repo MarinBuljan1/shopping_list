@@ -41,23 +41,27 @@ class Sheet {
         };
     }
 }
-function harness() {
+function harness(options = {}) {
     const book = {
         sheets: [], opens: 0, failFormatting: false,
         getUrl: () => "https://docs.google.com/spreadsheets/d/owned_sheet_123456/edit",
-        getSpreadsheetTimeZone: () => "Etc/UTC",
+        getSpreadsheetTimeZone: () => Object.hasOwn(options, "sheetZone") ? options.sheetZone : "Etc/UTC",
         getSheetByName(name) { return this.sheets.find(sheet => sheet.name === name) || null; },
         insertSheet(name) { const sheet = new Sheet(this, name); this.sheets.push(sheet); return sheet; },
     };
     const lock = { held: false, available: true, tryLock() { if (!this.available || this.held) return false; this.held = true; return true; }, releaseLock() { this.held = false; } };
     const context = vm.createContext({
-        SHARED_LIST_CONFIG: config, BRIDGE_HTML: bridge,
+        SHARED_LIST_CONFIG: { ...config, time_zone: options.configuredZone }, BRIDGE_HTML: bridge,
         SpreadsheetApp: { openById(id) { assert.equal(id, config.spreadsheet_id); book.opens++; return book; }, flush() {} },
-        Session: { getScriptTimeZone: () => "Etc/UTC" },
+        Session: { getScriptTimeZone: () => Object.hasOwn(options, "scriptZone") ? options.scriptZone : "Etc/UTC" },
         LockService: { getScriptLock: () => lock },
         Utilities: { DigestAlgorithm: { SHA_256: "sha256" }, Charset: { UTF_8: "utf8" },
             computeDigest: (_, value) => Array.from(createHash("sha256").update(value).digest()),
-            formatDate: date => date.toISOString().slice(0, 10), getUuid: () => "unique-backup-id",
+            formatDate: (date, zone) => {
+                assert.equal(typeof zone, "string", "Google requires a string timeZone");
+                assert.ok(zone.trim());
+                return date.toISOString().slice(0, 10);
+            }, getUuid: () => "unique-backup-id",
         },
         HtmlService: { XFrameOptionsMode: { ALLOWALL: "all" }, createHtmlOutput: html => ({ html, setXFrameOptionsMode() { return this; } }) },
     });
@@ -147,4 +151,24 @@ test("bridge setup validates the nonce and pins messages to the configured app o
     assert.ok(page.includes(config.allowed_origin));
     assert.ok(!page.includes(secret));
     assert.ok(page.includes("event.origin !== settings.origin"));
+});
+
+
+test("missing or non-string script time zones can still initialize and sync the Sheet", () => {
+    for (const scriptZone of [null, undefined, {}, 10, ""]) {
+        const h = harness({ scriptZone, configuredZone: "Australia/Sydney" });
+        assert.equal(h.initialize(sample()).ok, true);
+        assert.deepEqual(h.request("read").state, sample());
+        assert.equal(h.context.timeZone_(scriptZone), "Australia/Sydney");
+    }
+    const h = harness({ scriptZone: null });
+    assert.equal(h.initialize(sample()).ok, true);
+    assert.equal(h.context.timeZone_(null), "Etc/UTC");
+});
+
+test("date-valued Sheet cells use a string fallback when the Sheet time zone is unset", () => {
+    const h = harness({ sheetZone: null, configuredZone: "Australia/Sydney" });
+    const sheet = h.book.insertSheet("Shopping List");
+    sheet.rows = [[vm.runInContext('new Date("2026-12-02T00:00:00Z")', h.context)]];
+    assert.equal(h.context.cells_(sheet, null).rows[0][0], "2026-12-02");
 });

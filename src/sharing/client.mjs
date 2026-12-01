@@ -1,7 +1,7 @@
 import { canonicalState, emptyState, sameState } from "./schema.mjs";
 import { decodeInvitation, encodeInvitation, invitationLink } from "./invitations.mjs";
 import { SheetTransport } from "./transport.mjs";
-import { prepareGoogleSignIn, provisionSharing, setupCheckpoint, clearSetupCheckpoint } from "./google.mjs";
+import { SHARING_SERVICE_VERSION, prepareGoogleSignIn, provisionSharing, setupCheckpoint, clearSetupCheckpoint } from "./google.mjs";
 import { SyncSession, validSnapshot } from "./sync.mjs";
 
 class SharingClient {
@@ -171,7 +171,7 @@ class SharingClient {
                 this.report("setup", "Preparing Google setup…");
                 this.setupAbort = new AbortController();
                 this.setup = setupCheckpoint();
-                const deployed = this.setup?.endpoint && !this.setup.existing && this.setup.mode === "app";
+                const deployed = this.setup?.endpoint && !this.setup.existing && this.setup.mode === "app" && this.setup.service_version === SHARING_SERVICE_VERSION;
                 if (!deployed && !this.requestGoogleToken) {
                     const requestToken = await prepareGoogleSignIn(this.appUrl, this.setupAbort.signal);
                     if (!this.closed) {
