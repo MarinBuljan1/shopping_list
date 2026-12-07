@@ -71,8 +71,27 @@ textarea:focus-visible {
 
 .plan-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
+}
+
+.sharing-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sync-status {
+  max-width: 8rem;
+  color: #24583a;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.sync-status.needs-attention {
+  color: #b96f18;
 }
 
 .share-button {
@@ -151,6 +170,7 @@ textarea:focus-visible {
   font-size: 0.9rem;
   line-height: 1.4;
 }
+.sharing input[type=url],
 .sharing textarea {
   width: 100%;
   min-width: 0;

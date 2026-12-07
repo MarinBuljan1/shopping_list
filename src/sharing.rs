@@ -38,11 +38,33 @@ pub enum SharingPhase {
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ServiceUpdatePhase {
+    #[default]
+    Idle,
+    Preparing,
+    Ready,
+    Updating,
+    Complete,
+    Error,
+}
+
+#[derive(Clone, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ServiceUpdateStatus {
+    pub phase: ServiceUpdatePhase,
+    pub message: String,
+    pub project_url: String,
+}
+
+#[derive(Clone, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct SharingStatus {
     pub phase: SharingPhase,
     pub message: String,
     pub is_connected: bool,
+    pub is_online: bool,
+    pub has_pending_changes: bool,
     pub can_resume: bool,
     pub invitation: String,
     pub sheet_url: String,
@@ -51,11 +73,41 @@ pub struct SharingStatus {
     pub pending_invitation: String,
     pub setup_issue: String,
     pub has_backup: bool,
+    pub service_update: ServiceUpdateStatus,
 }
 
 impl SharingStatus {
     pub fn blocks_editing(&self) -> bool {
         matches!(self.phase, SharingPhase::Connecting | SharingPhase::Setup)
+            || matches!(
+                self.service_update.phase,
+                ServiceUpdatePhase::Preparing | ServiceUpdatePhase::Updating
+            )
+    }
+
+    /// Compact foreground status, derived from the last sync and pending edits.
+    pub fn sync_label(&self) -> Option<&'static str> {
+        if !self.is_connected {
+            return None;
+        }
+        if self.phase == SharingPhase::Conflict {
+            return Some("Needs attention");
+        }
+        if !self.is_online {
+            return Some(if self.has_pending_changes {
+                "Changes waiting to sync"
+            } else {
+                "Offline"
+            });
+        }
+        Some(match self.phase {
+            SharingPhase::Connecting => "Connecting...",
+            SharingPhase::Syncing => "Syncing...",
+            _ if self.has_pending_changes => "Changes waiting to sync",
+            SharingPhase::Error => "Sync paused",
+            SharingPhase::Connected => "Up to date",
+            _ => "Connecting...",
+        })
     }
 }
 
@@ -160,5 +212,46 @@ pub fn use_sharing(state: UseReducerHandle<AppState>) -> SharingControls {
     SharingControls {
         status: (*status).clone(),
         command,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_status_tracks_pending_edits_and_acknowledgements() {
+        let mut status = SharingStatus::default();
+        assert_eq!(status.sync_label(), None);
+        status.is_connected = true;
+        status.is_online = true;
+        status.phase = SharingPhase::Connected;
+        assert_eq!(status.sync_label(), Some("Up to date"));
+        status.has_pending_changes = true;
+        assert_eq!(status.sync_label(), Some("Changes waiting to sync"));
+        status.phase = SharingPhase::Syncing;
+        assert_eq!(status.sync_label(), Some("Syncing..."));
+        status.has_pending_changes = false;
+        status.phase = SharingPhase::Connected;
+        assert_eq!(status.sync_label(), Some("Up to date"));
+    }
+
+    #[test]
+    fn offline_and_failed_syncs_do_not_claim_the_list_is_up_to_date() {
+        let mut status = SharingStatus {
+            is_connected: true,
+            phase: SharingPhase::Connected,
+            ..SharingStatus::default()
+        };
+        assert_eq!(status.sync_label(), Some("Offline"));
+        status.has_pending_changes = true;
+        assert_eq!(status.sync_label(), Some("Changes waiting to sync"));
+        status.is_online = true;
+        status.phase = SharingPhase::Error;
+        status.has_pending_changes = false;
+        assert_eq!(status.sync_label(), Some("Sync paused"));
+        status.phase = SharingPhase::Conflict;
+        status.has_pending_changes = true;
+        assert_eq!(status.sync_label(), Some("Needs attention"));
     }
 }

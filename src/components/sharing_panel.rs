@@ -1,8 +1,8 @@
 use serde_json::json;
-use web_sys::{HtmlDialogElement, HtmlTextAreaElement};
+use web_sys::{HtmlDialogElement, HtmlInputElement, HtmlTextAreaElement};
 use yew::prelude::*;
 
-use crate::sharing::{SharingPhase, SharingStatus};
+use crate::sharing::{ServiceUpdatePhase, ServiceUpdateStatus, SharingPhase, SharingStatus};
 
 #[derive(Properties, PartialEq)]
 pub struct SharingPanelProps {
@@ -17,6 +17,7 @@ enum SharingPage {
     Start,
     Create,
     Join,
+    Update,
 }
 
 #[function_component(SharingPanel)]
@@ -77,14 +78,27 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
             command.emit(("create".to_owned(), "{}".to_owned()));
         })
     };
+    let begin_update = {
+        let page = page.clone();
+        let command = props.on_command.clone();
+        Callback::from(move |_| {
+            page.set(SharingPage::Update);
+            command.emit(("prepare_update".to_owned(), "{}".to_owned()));
+        })
+    };
     let back = {
         let page = page.clone();
         let invitation = invitation.clone();
         let command = props.on_command.clone();
         Callback::from(move |_| {
+            let command_name = if *page == SharingPage::Update {
+                "cancel_update"
+            } else {
+                "cancel_setup"
+            };
             page.set(SharingPage::Start);
             invitation.set(String::new());
-            command.emit(("cancel_setup".to_owned(), "{}".to_owned()));
+            command.emit((command_name.to_owned(), "{}".to_owned()));
         })
     };
     let disconnect = {
@@ -117,18 +131,19 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
     html! {
         <dialog ref={dialog} id="sharing-dialog" class="sharing" aria-labelledby="sharing-title" onclose={props.on_close.clone()}>
             <header class="sharing__header">
-                if !props.status.is_connected && *page != SharingPage::Start {
-                    <button type="button" class="sharing__back" disabled={busy} onclick={back}>{ "Back" }</button>
+                if *page == SharingPage::Update || (!props.status.is_connected && *page != SharingPage::Start) {
+                    <button type="button" class="sharing__back" disabled={busy} onclick={back.clone()}>{ "Back" }</button>
                 }
-                <h2 id="sharing-title">{ if props.status.is_connected { "Shared list" } else { match *page {
+                <h2 id="sharing-title">{ if *page == SharingPage::Update { "Update shared list" } else if props.status.is_connected { "Shared list" } else { match *page {
                     SharingPage::Start => "Share this list",
                     SharingPage::Create => "Create shared list",
                     SharingPage::Join => "Join shared list",
+                    SharingPage::Update => "Update shared list",
                 } } }</h2>
                 <button type="button" class="share-button" aria-label="Close sharing" onclick={close}>{ "\u{00d7}" }</button>
             </header>
             <div class="sharing__body" aria-busy={busy.to_string()}>
-                if props.status.is_connected || *page != SharingPage::Start {
+                if *page != SharingPage::Update && (props.status.is_connected || *page != SharingPage::Start) {
                     <p class={classes!("sharing__status", (conflict || (props.status.phase == SharingPhase::Error && !matches!(issue, "configuration" | "sign_in" | "authorization" | "api_access"))).then_some("is-error"))} role="status">
                         { if issue == "configuration" && *page == SharingPage::Create {
                             "Set up Google sign-in to create your shareable list."
@@ -137,7 +152,9 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
                         } else { &props.status.message } }
                     </p>
                 }
-                if props.status.is_connected {
+                if *page == SharingPage::Update {
+                    <ServiceUpdater status={props.status.service_update.clone()} issue={props.status.setup_issue.clone()} busy={busy} on_command={props.on_command.clone()} on_done={back} />
+                } else if props.status.is_connected {
                     <label for="shared-invitation">{ "Invitation link: anyone with this link can edit the list" }</label>
                     <textarea id="shared-invitation" rows="3" readonly=true value={props.status.invitation.clone()} />
                     <div class="sharing__actions">
@@ -154,6 +171,7 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
                     }
                     <details>
                         <summary>{ "More options" }</summary>
+                        <button type="button" class="button button--primary" disabled={busy} onclick={begin_update}>{ "Update shared list" }</button>
                         <button type="button" class="button button--primary" onclick={disconnect}>{ "Disconnect and keep local list" }</button>
                     </details>
                 } else {
@@ -175,6 +193,7 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
                                 <button type="button" class="button button--quiet" disabled={busy || invitation.trim().is_empty()} onclick={join}>{ "Join shared list" }</button>
                             </form>
                         },
+                        SharingPage::Update => Html::default(),
                         SharingPage::Create => html! {
                             <>
                                 if issue == "api_access" {
@@ -208,6 +227,69 @@ pub fn sharing_panel(props: &SharingPanelProps) -> Html {
 
             </div>
         </dialog>
+    }
+}
+
+#[derive(Properties, PartialEq)]
+struct ServiceUpdaterProps {
+    status: ServiceUpdateStatus,
+    issue: String,
+    busy: bool,
+    on_command: Callback<(String, String)>,
+    on_done: Callback<MouseEvent>,
+}
+
+#[function_component(ServiceUpdater)]
+fn service_updater(props: &ServiceUpdaterProps) -> Html {
+    let project = use_state(String::new);
+    {
+        let project = project.clone();
+        use_effect_with_deps(
+            move |saved: &String| {
+                if !saved.is_empty() {
+                    project.set(saved.clone());
+                }
+                || ()
+            },
+            props.status.project_url.clone(),
+        );
+    }
+    let change_project = {
+        let project = project.clone();
+        Callback::from(move |event: InputEvent| {
+            project.set(event.target_unchecked_into::<HtmlInputElement>().value())
+        })
+    };
+    let update = {
+        let project = project.clone();
+        let command = props.on_command.clone();
+        Callback::from(move |_| {
+            command.emit((
+                "update_service".to_owned(),
+                json!({"project": *project}).to_string(),
+            ))
+        })
+    };
+    html! {
+        <div class="sharing__body">
+            <p role="status" class={classes!("sharing__status", (props.status.phase == ServiceUpdatePhase::Error && !matches!(props.issue.as_str(), "sign_in" | "configuration" | "api_access")).then_some("is-error"))}>{ &props.status.message }</p>
+            if props.status.phase == ServiceUpdatePhase::Complete {
+                <button type="button" class="button button--quiet" onclick={props.on_done.clone()}>{ "Done" }</button>
+            } else {
+                <p>{ "Only the list owner needs to update. Sign in with the Google account that created this list. The Sheet, its contents, and invitation links will be kept." }</p>
+                <label for="update-script-project">{ "Apps Script project link" }</label>
+                <input id="update-script-project" type="url" value={(*project).clone()} oninput={change_project} disabled={props.busy} placeholder="https://script.google.com/home/projects/.../edit" />
+                <p>{ "For an older list, open Google Apps Script, open the matching Shopping list sharing project, and copy its address here. We will remember it on this device for future updates." }</p>
+                <a href="https://script.google.com/home" target="_blank" rel="noopener noreferrer">{ "Open Google Apps Script" }</a>
+                if props.issue == "configuration" {
+                    <GoogleSetupInstructions />
+                } else if props.issue == "api_access" {
+                    <p>{ "Open Apps Script settings using the same Google account and turn on Google Apps Script API, then try again." }</p>
+                    <a href="https://script.google.com/home/usersettings" target="_blank" rel="noopener noreferrer">{ "Open Apps Script settings" }</a>
+                }
+                <button type="button" class="button button--quiet" disabled={props.busy || project.trim().is_empty()} onclick={update}>{ if props.busy { "Preparing update..." } else { "Sign in with Google and update" } }</button>
+            }
+        </div>
     }
 }
 

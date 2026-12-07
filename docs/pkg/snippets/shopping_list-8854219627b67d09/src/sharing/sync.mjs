@@ -8,9 +8,10 @@ export function validSnapshot(reply) {
 // The caller persists state + acknowledged base in one localStorage value.
 // New local edits during a network request are merged back before applying it.
 export class SyncSession {
-    constructor({ transport, base, local, apply, report, reschedule }) {
+    constructor({ transport, base, local, apply, report, reschedule, revision = null }) {
         this.transport = transport;
         this.base = canonicalState(base);
+        this.revision = revision;
         this.local = canonicalState(local);
         this.apply = apply;
         this.report = report;
@@ -35,8 +36,20 @@ export class SyncSession {
         let succeeded = false;
         this.report("syncing", "Syncing the shared list…");
         try {
-            let remote = validSnapshot(await this.transport.request("read"));
+            const reply = await this.transport.request("read", this.revision ? { known_revision: this.revision } : {});
             if (this.closed || this.suspended) return;
+            let remote;
+            if (reply.unchanged === true) {
+                // Only reuse the acknowledged base when the server confirms
+                // exactly the revision we cached. Local edits remain separate.
+                if (!this.revision || reply.revision !== this.revision || reply.setup_required || reply.state != null) {
+                    throw new Error("The sharing service returned an invalid unchanged response. Your local list has been kept.");
+                }
+                remote = { ...reply, state: this.base };
+            } else {
+                // Older deployments ignore known_revision and return a full snapshot.
+                remote = validSnapshot(reply);
+            }
             const before = this.local;
             const merged = mergeStates(this.base, before, remote.state);
             if (!sameState(merged, remote.state)) {
@@ -45,6 +58,7 @@ export class SyncSession {
             if (this.closed || this.suspended) return;
             const local = mergeStates(before, this.local, remote.state);
             this.commit(local, remote.state);
+            this.revision = remote.revision;
             succeeded = true;
             this.report("connected", sameState(local, remote.state) ? "Shared list is up to date." : "Your latest changes are waiting to sync.");
         } catch (error) {
@@ -72,6 +86,7 @@ export class SyncSession {
             if (this.closed) return;
             this.apply(remote.state, remote.state);
             this.base = remote.state;
+            this.revision = remote.revision;
             this.local = remote.state;
             this.conflicted = false;
             this.report("connected", "The shared list is up to date.");

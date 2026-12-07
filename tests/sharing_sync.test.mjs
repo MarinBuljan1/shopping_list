@@ -7,8 +7,14 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const item = (id, name) => ({ Item: { id, name, needed: false, default_expiry_days: null, note: "" } });
 const initial = () => canonicalState({ ...emptyState(), plan_entries: [item(1, "Milk")] });
 class MemorySheet {
-    constructor() { this.state = initial(); this.revision = 1; this.writes = 0; this.backups = 0; }
+    constructor() { this.state = initial(); this.revision = 1; this.writes = 0; this.backups = 0; this.reads = []; this.conditional = true; }
     async request(method, fields = {}) {
+        if (method === "read") {
+            this.reads.push(fields);
+            if (this.conditional && fields.known_revision === String(this.revision)) {
+                return { unchanged: true, revision: String(this.revision) };
+            }
+        }
         if (method === "write") {
             if (fields.expected_revision !== String(this.revision)) throw Object.assign(new Error("Changed"), { code: "conflict" });
             this.state = canonicalState(fields.state);
@@ -68,6 +74,7 @@ test("an edit made during a write remains pending after the acknowledgement", as
         return reply;
     };
     const { session, results } = device(sheet);
+    await session.sync();
     session.local.plan_entries[0].Item.note = "First edit";
     const syncing = session.sync();
     while (!release) await new Promise(resolve => setImmediate(resolve));
@@ -91,8 +98,10 @@ test("a lost write response is reconciled without submitting the same write agai
         return reply;
     };
     const { session, results } = device(sheet);
+    await session.sync();
     session.local.plan_entries.push(item(2, "Bread"));
     await session.sync();
+    assert.equal(session.revision, "1");
     assert.equal(results.applied.length, 0);
     assert.deepEqual(session.base, initial());
     await session.sync();
@@ -126,4 +135,67 @@ test("closing a session suppresses a delayed remote replacement", async () => {
     release({ state: initial(), revision: "1" });
     await syncing;
     assert.equal(results.applied.length, 0);
+});
+
+
+test("unchanged polls send the acknowledged revision and do not apply or upload a list", async () => {
+    const sheet = new MemorySheet();
+    const { session, results } = device(sheet);
+    await session.sync();
+    await session.sync();
+    assert.deepEqual(sheet.reads, [{}, { known_revision: "1" }]);
+    assert.equal(sheet.writes, 0);
+    assert.equal(results.applied.length, 0);
+    assert.equal(results.statuses.at(-1).phase, "connected");
+});
+
+test("local edits upload after an unchanged response and advance the cached revision", async () => {
+    const sheet = new MemorySheet();
+    const { session } = device(sheet);
+    await session.sync();
+    const updated = clone(session.local);
+    updated.plan_entries[0].Item.note = "Added here";
+    session.update(updated);
+    await session.sync();
+    assert.equal(sheet.writes, 1);
+    assert.equal(sheet.state.plan_entries[0].Item.note, "Added here");
+    await session.sync();
+    assert.equal(sheet.reads.at(-1).known_revision, "2");
+    assert.equal(sheet.writes, 1);
+});
+
+test("changed remote revisions still download and merge with pending local edits", async () => {
+    const sheet = new MemorySheet();
+    const { session } = device(sheet);
+    await session.sync();
+    sheet.state.plan_entries.push(item(20, "Remote addition"));
+    sheet.revision++;
+    const updated = clone(session.local);
+    updated.plan_entries.push(item(30, "Local addition"));
+    session.update(updated);
+    await session.sync();
+    assert.deepEqual(new Set(session.base.plan_entries.map(row => row.Item.id)), new Set([1, 20, 30]));
+    assert.deepEqual(session.local, sheet.state);
+});
+
+test("older services returning full snapshots remain compatible with revision checks", async () => {
+    const sheet = new MemorySheet();
+    sheet.conditional = false;
+    const { session } = device(sheet);
+    await session.sync();
+    await session.sync();
+    assert.equal(sheet.reads.at(-1).known_revision, "1");
+    assert.deepEqual(session.local, sheet.state);
+});
+
+test("an unrecognised unchanged response cannot replace data or advance the cache", async () => {
+    const sheet = new MemorySheet();
+    const { session, results } = device(sheet);
+    await session.sync();
+    session.transport = { request: async () => ({ unchanged: true, revision: "unrecognised" }) };
+    await session.sync();
+    assert.equal(session.revision, "1");
+    assert.deepEqual(session.local, initial());
+    assert.equal(results.applied.length, 0);
+    assert.equal(results.statuses.at(-1).phase, "error");
 });

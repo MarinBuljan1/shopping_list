@@ -12,6 +12,7 @@ use super::days_swipe::DaysSwipe;
 use crate::date::DateValue;
 use crate::model::{AppAction, AppState, EntryId, MovePlacement, PlanEntry};
 use crate::outline::{self, HeadingShift, ListSection, OutlineRow};
+use crate::sharing::{SharingPhase, SharingStatus};
 
 const AUTO_SCROLL_INTERVAL_MS: u32 = 32;
 const AUTO_SCROLL_EDGE_PX: f64 = 84.0;
@@ -39,7 +40,7 @@ struct DragOrigin {
 pub struct PlanViewProps {
     pub on_share: Callback<MouseEvent>,
     pub sharing_open: bool,
-    pub sharing_attention: bool,
+    pub sharing_status: SharingStatus,
     pub state: UseReducerHandle<AppState>,
 }
 
@@ -208,12 +209,17 @@ pub fn plan_view(props: &PlanViewProps) -> Html {
                     <p class="eyebrow">{ "Next shop" }</p>
                     <div class="plan-title">
                         <h1 id="plan-title">{ "Plan" }</h1>
-                        <button type="button" class={classes!("share-button", props.sharing_attention.then_some("needs-attention"))} aria-label="Share list" title="Share list" aria-haspopup="dialog" aria-controls="sharing-dialog" aria-expanded={props.sharing_open.to_string()} onclick={props.on_share.clone()}>
+                        <div class="sharing-control">
+                        <button type="button" class={classes!("share-button", matches!(props.sharing_status.phase, SharingPhase::Error | SharingPhase::Conflict).then_some("needs-attention"))} aria-label="Share list" title="Share list" aria-haspopup="dialog" aria-controls="sharing-dialog" aria-expanded={props.sharing_open.to_string()} onclick={props.on_share.clone()}>
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                 <path d="M8 10.5l8-5M8 13.5l8 5" />
                                 <circle cx="5" cy="12" r="3" /><circle cx="19" cy="4" r="3" /><circle cx="19" cy="20" r="3" />
                             </svg>
                         </button>
+                        if let Some(label) = props.sharing_status.sync_label() {
+                            <span class={classes!("sync-status", (props.sharing_status.has_pending_changes || !props.sharing_status.is_online || matches!(props.sharing_status.phase, SharingPhase::Error | SharingPhase::Conflict)).then_some("needs-attention"))} role="status" aria-live="polite" aria-atomic="true" title={props.sharing_status.message.clone()}>{ label }</span>
+                        }
+                        </div>
                     </div>
                 </div>
                 <span class="count-badge">

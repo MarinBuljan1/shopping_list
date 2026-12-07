@@ -195,6 +195,16 @@ through invitations, saved to localStorage, or written into the deployed service
   and a separate file-sharing invitation.
 - The app debounces edits and checks for remote changes about every 15 seconds
   while visible, and when brought back into focus. **Sync now** checks sooner.
+  After the first confirmed snapshot, checks send its revision. An unchanged
+  Sheet returns a compact response without the list; changed Sheets return the
+  full list. Pending local edits still upload the full merged snapshot. Revisions
+  are cached for the current session; reopening performs one full read. A change
+  of day refreshes default expiry dates even if the cells have not changed.
+  The service still reads and validates the Sheet on each check to detect manual
+  edits; this reduces transferred data, not the number of Google executions.
+  A compact status beside the Plan share icon shows **Syncing**, **Up to date**,
+  or **Changes waiting to sync**. It also reports offline, paused, and conflicting
+  states. Known offline periods pause requests; reconnecting triggers another check.
   Different items and different fields can merge; conflicting edits or a removal
   overlapping an edit pause sync and offer **Keep Sheet copy** / **Keep app copy**.
 - Before replacing local data, the previous local value is saved under
@@ -208,6 +218,46 @@ through invitations, saved to localStorage, or written into the deployed service
 - Existing local lists migrate automatically. New browser-created records use
   random 52-bit IDs so independently added records do not reuse a shared counter.
   Collapse settings and temporary Plan reveals remain local to each device.
+
+### Update an existing sharing service
+
+New shared lists install the current service automatically. Unfinished setup
+also upgrades on retry. An already connected list uses the version deployed in
+its owner's Google account; publishing the website does not change that version.
+Older services remain compatible but return the full list on each check.
+
+To update an existing list without changing its Sheet or invitation:
+
+1. Open the share icon beside **Plan**, expand **More options**, and choose
+   **Update shared list**.
+2. For an older list, open the linked Google Apps Script dashboard using the
+   account that created it. Open the matching **Shopping list sharing** project
+   and paste its editor address into **Apps Script project link**. If several
+   projects have that name, its `spreadsheet_id` in the first line of **Code.gs**
+   must match the Sheet ID shown by **Open Google Sheet**. No code edits are needed.
+3. Tap **Sign in with Google and update**, select the owning account, and approve
+   access. Sign-in is opened directly from the tap for mobile browser support.
+4. The app validates the project against the connected Sheet, invitation hash,
+   app origin, and existing deployment. It saves a backup version, replaces the
+   app service code, and updates that same deployment URL. The Sheet, manifest,
+   unrelated script files, and invitation links are preserved.
+5. Choose **Done**. Sync resumes through a fresh connection to the same URL.
+
+The project link is remembered on this device after validation, so future
+updates prefill it. New lists remember their project automatically during
+creation. Clearing browser storage or switching devices can require entering
+it again. OAuth tokens are kept only in memory and never stored with the link.
+
+If access is denied or an update fails, the dialog shows the reason and allows
+another attempt. Until the final deployment update, the existing version stays
+live; a failed request at that final step may already have taken effect, and
+retrying validates and updates the same deployment again. No Sheet is created
+or initialized by this flow. A backup version is kept in Apps Script's version
+history. Concurrent draft/deployment changes detected during the update pause
+it for retry; the Google API cannot make all these separate steps transactional.
+
+Google documents updating an existing deployment in its
+[deployment guide](https://developers.google.com/apps-script/concepts/deployments).
 
 ### Editing the Sheet directly
 

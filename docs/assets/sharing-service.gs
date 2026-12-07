@@ -282,10 +282,12 @@ function snapshot_(book) {
     const sheet = book.getSheetByName("Shopping List");
     const table = cells_(sheet, book.getSpreadsheetTimeZone());
     const rows = table.rows || [];
-    const result = { ok: true, protocol: PROTOCOL, revision: digest_(JSON.stringify(rows)), sheet_url: book.getUrl() };
+    // Default expiry dates can change at midnight even when the cells do not.
+    const today = today_();
+    const result = { ok: true, protocol: PROTOCOL, revision: digest_(JSON.stringify({ rows: rows, today: today })), sheet_url: book.getUrl() };
     try {
         if (table.formulas) throw new Error("Formulas are not supported in the Shopping List tab. Enter literal text and dates instead.");
-        result.state = tableToState(rows, today_());
+        result.state = tableToState(rows, today);
     } catch (error) {
         result.setup_required = true;
         result.message = String(error.message || "The Shopping List tab needs setup.");
@@ -339,7 +341,14 @@ function handleSharedRequest(request) {
     try {
         const book = SpreadsheetApp.openById(SHARED_LIST_CONFIG.spreadsheet_id);
         const current = snapshot_(book);
-        if (request.method === "read") return current;
+        if (request.method === "read") {
+            // Validate the current table first so invalid/formula-containing rows
+            // can never be hidden by a matching revision.
+            if (!current.setup_required && request.known_revision === current.revision) {
+                return { ok: true, protocol: PROTOCOL, revision: current.revision, unchanged: true };
+            }
+            return current;
+        }
         if (request.expected_revision !== current.revision) {
             return { ok: false, code: "conflict", message: "The Sheet changed before this save. Sync again to combine the changes." };
         }

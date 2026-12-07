@@ -139,11 +139,13 @@ test("a denied Sheet creation identifies Sheets and preserves Google's reason", 
 async function sharedClient(context, overrides = {}) {
     const { createSharingClient } = await import("../src/sharing/client.mjs");
     const { emptyState, canonicalState } = await import("../src/sharing/schema.mjs");
-    const previous = new Map(["window", "document", "location", "history"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+    const previous = new Map(["window", "document", "location", "history", "navigator"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
     let client;
     context.after(() => client?.dispose());
     const boundary = googleBoundary(context, overrides);
     const listeners = new Set();
+    const windowEvents = new Map();
+    const network = { onLine: true };
     const statuses = [], applied = [], calls = [];
     const sheet = { state: overrides.remote || null, blocked: false };
     const channel = "shopping-list-sharing-v1";
@@ -151,9 +153,19 @@ async function sharedClient(context, overrides = {}) {
     const emit = event => { for (const listener of listeners) listener(event); };
     const install = (key, value) => Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
     install("window", {
-        addEventListener: (type, listener) => { if (type === "message") listeners.add(listener); },
-        removeEventListener: (type, listener) => { if (type === "message") listeners.delete(listener); },
+        addEventListener: (type, listener) => {
+            if (type === "message") listeners.add(listener);
+            else {
+                if (!windowEvents.has(type)) windowEvents.set(type, new Set());
+                windowEvents.get(type).add(listener);
+            }
+        },
+        removeEventListener: (type, listener) => {
+            if (type === "message") listeners.delete(listener);
+            else windowEvents.get(type)?.delete(listener);
+        },
     });
+    install("navigator", network);
     install("location", new URL(choices.appUrl));
     install("history", { replaceState() {} });
     install("document", {
@@ -166,7 +178,7 @@ async function sharedClient(context, overrides = {}) {
                 let result;
                 if (sheet.blocked) result = { ok: false, code: "authorization", message: "Owner approval required." };
                 else {
-                    if (message.request.method === "initialize") sheet.state = canonicalState(message.request.state);
+                    if (["initialize", "write"].includes(message.request.method)) sheet.state = canonicalState(message.request.state);
                     result = { ok: true, protocol: 1, revision: "a".repeat(64), state: sheet.state, setup_required: !sheet.state };
                 }
                 queueMicrotask(() => emit({ source: peer, origin, data: { channel, nonce, type: "response", id: message.id, result } }));
@@ -179,7 +191,8 @@ async function sharedClient(context, overrides = {}) {
     const local = canonicalState({ ...emptyState(), plan_entries: [{ Heading: { id: 1, name: "My local list", level: 0 } }] });
     boundary.values.set("shopping-list-state", JSON.stringify(local));
     client.updateLocal(JSON.stringify(local));
-    return { client, statuses, applied, calls, local, sheet, ...boundary };
+    return { client, statuses, applied, calls, local, sheet, network,
+        emitWindow: type => { for (const listener of windowEvents.get(type) || []) listener(); }, ...boundary };
 }
 
 test("Create prepares sign-in, then initializes a new Sheet and returns an invitation after sign-in", async context => {
@@ -321,4 +334,104 @@ test("retry upgrades an older unfinished service without duplicating the Sheet o
     assert.equal(boundary.requests.filter(request => request.url.endsWith("/projects")).length, 1);
     assert.equal(boundary.requests.filter(request => request.url.endsWith("/content")).length, 2);
     assert.equal(boundary.requests.filter(request => request.url.endsWith("/deployments")).length, 2);
+});
+
+
+function editConnectedList(browser) {
+    const applied = browser.applied.at(-1);
+    const stored = { ...structuredClone(applied.state), shared_list: applied.connection };
+    browser.client.updateLocal(JSON.stringify(stored));
+    stored.plan_entries[0].Heading.name = "Changed on this device";
+    browser.client.updateLocal(JSON.stringify(stored));
+}
+
+test("visible sync status tracks pending edits, syncing, and a successful upload", async context => {
+    const browser = await sharedClient(context);
+    await createList(browser);
+    assert.equal(browser.statuses.at(-1).has_pending_changes, false);
+    editConnectedList(browser);
+    assert.equal(browser.statuses.at(-1).has_pending_changes, true);
+    assert.match(browser.statuses.at(-1).message, /waiting to sync/);
+    const syncing = browser.client.command("sync", "{}");
+    assert.equal(browser.statuses.at(-1).phase, "syncing");
+    await syncing;
+    assert.equal(browser.statuses.at(-1).phase, "connected");
+    assert.equal(browser.statuses.at(-1).has_pending_changes, false);
+    assert.equal(browser.sheet.state.plan_entries[0].Heading.name, "Changed on this device");
+});
+
+test("offline status retains pending changes without requests and reconnecting resumes sync", async context => {
+    const browser = await sharedClient(context);
+    await createList(browser);
+    editConnectedList(browser);
+    browser.network.onLine = false;
+    browser.emitWindow("offline");
+    assert.equal(browser.statuses.at(-1).is_online, false);
+    assert.equal(browser.statuses.at(-1).has_pending_changes, true);
+    const count = browser.calls.length;
+    await browser.client.command("sync", "{}");
+    assert.equal(browser.calls.length, count);
+    assert.equal(browser.statuses.at(-1).has_pending_changes, true);
+    browser.network.onLine = true;
+    browser.emitWindow("online");
+    assert.equal(browser.statuses.at(-1).is_online, true);
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assert.ok(browser.calls.length > count);
+    assert.equal(browser.statuses.at(-1).phase, "connected");
+    assert.equal(browser.statuses.at(-1).has_pending_changes, false);
+});
+
+
+test("an older connected list updates in place after an owner tap and remembers its project", async context => {
+    const { sha256 } = await import("../src/sharing/invitations.mjs");
+    let browser, version = 0, deployedVersion = 1, checkingTap = false, inTap = false, updateUploads = 0;
+    browser = await sharedClient(context, {
+        onSignIn: () => { if (checkingTap) assert.equal(inTap, true); },
+        fetch: (url, options) => {
+            if (url.endsWith("/versions")) return Response.json({ versionNumber: ++version });
+            if (url.includes("/deployments/created_deployment")) {
+                if (options.method === "PUT") deployedVersion = JSON.parse(options.body).deploymentConfig.versionNumber;
+                return Response.json({ deploymentId: "created_deployment", deploymentConfig: {
+                    scriptId: "created_script_123456", versionNumber: deployedVersion, manifestFileName: "appsscript",
+                }, entryPoints: [{ webApp: { url: "https://script.google.com/macros/s/created_deployment/exec" } }] });
+            }
+            if (url.includes("/content") && options.method === "GET") {
+                return sha256(browser.client.invitation.secret).then(hash => Response.json({ files: [
+                    { name: "Code", type: "SERVER_JS", source: "const SHARED_LIST_CONFIG = " + JSON.stringify({
+                        spreadsheet_id: browser.client.invitation.sheet_id, secret_hash: hash, allowed_origin: new URL(choices.appUrl).origin,
+                    }) + ";\nfunction handleSharedRequest() {}" },
+                    { name: "appsscript", type: "JSON", source: "{}" },
+                ] }));
+            }
+            if (url.endsWith("/content") && options.method === "PUT" && checkingTap) {
+                updateUploads++;
+                return Response.json({});
+            }
+        },
+    });
+    await createList(browser);
+    for (const key of browser.values.keys()) if (key.startsWith("shopping-list-owner-project-v1:")) browser.values.delete(key);
+    const originalInvitation = structuredClone(browser.client.invitation);
+    const originalList = structuredClone(browser.sheet.state);
+    const appliedCount = browser.applied.length;
+    const createdSheets = browser.requests.filter(request => request.url.endsWith("/spreadsheets")).length;
+    await browser.client.command("prepare_update", "{}");
+    assert.equal(browser.statuses.at(-1).service_update.phase, "ready");
+    assert.equal(browser.statuses.at(-1).service_update.project_url, "");
+    checkingTap = true;
+    inTap = true;
+    const updating = browser.client.command("update_service", JSON.stringify({ project: "https://script.google.com/home/projects/created_script_123456/edit" }));
+    inTap = false;
+    await updating;
+    assert.equal(browser.statuses.at(-1).service_update.phase, "complete");
+    assert.equal(updateUploads, 1);
+    assert.equal(deployedVersion, 3);
+    assert.equal(browser.client.session.suspended, false);
+    assert.deepEqual(browser.client.invitation, originalInvitation);
+    assert.deepEqual(browser.sheet.state, originalList);
+    assert.equal(browser.applied.length, appliedCount);
+    assert.equal(browser.requests.filter(request => request.url.endsWith("/spreadsheets")).length, createdSheets);
+    await browser.client.command("cancel_update", "{}");
+    await browser.client.command("prepare_update", "{}");
+    assert.equal(browser.statuses.at(-1).service_update.project_url, "https://script.google.com/home/projects/created_script_123456/edit");
 });

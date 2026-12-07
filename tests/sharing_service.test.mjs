@@ -172,3 +172,44 @@ test("date-valued Sheet cells use a string fallback when the Sheet time zone is 
     sheet.rows = [[vm.runInContext('new Date("2026-12-02T00:00:00Z")', h.context)]];
     assert.equal(h.context.cells_(sheet, null).rows[0][0], "2026-12-02");
 });
+
+
+test("matching revisions return a compact response and manual Sheet edits return the list", () => {
+    const h = harness();
+    const saved = h.initialize(sample());
+    const unchanged = h.request("read", { known_revision: saved.revision });
+    assert.deepEqual(unchanged, { ok: true, protocol: 1, revision: saved.revision, unchanged: true });
+    assert.ok(JSON.stringify(unchanged).length < JSON.stringify(saved).length);
+    h.book.getSheetByName("Shopping List").rows[2][2] = "Manually changed";
+    const changed = h.request("read", { known_revision: saved.revision });
+    assert.notEqual(changed.revision, saved.revision);
+    assert.equal(changed.state.plan_entries[0].Item.name, "Manually changed");
+    assert.equal(changed.unchanged, undefined);
+});
+
+test("matching cell values cannot hide formulas or an invalid shopping table", () => {
+    const h = harness();
+    const saved = h.initialize(sample());
+    h.book.getSheetByName("Shopping List").formula = true;
+    const reply = h.request("read", { known_revision: saved.revision });
+    assert.equal(reply.setup_required, true);
+    assert.equal(reply.unchanged, undefined);
+});
+
+test("a new day refreshes derived dates even when the Sheet cells are unchanged", () => {
+    const h = harness();
+    let day = 20000;
+    h.context.today_ = () => day;
+    const state = sample();
+    state.plan_entries[0].Item.needed = true;
+    state.plan_entries[0].Item.default_expiry_days = 3;
+    h.initialize(state);
+    const sheet = h.book.getSheetByName("Shopping List");
+    sheet.rows[2][8] = "";
+    const before = h.request("read");
+    day++;
+    const after = h.request("read", { known_revision: before.revision });
+    assert.notEqual(after.revision, before.revision);
+    assert.equal(after.state.shop_items[0].expiry_date, day + 3);
+    assert.equal(after.unchanged, undefined);
+});

@@ -164,7 +164,7 @@ fn shopping_app(props: &ShoppingAppProps) -> Html {
                 <SharingPanel open={*sharing_open} on_close={close_sharing} status={sharing.status.clone()} on_command={sharing.command.clone()} />
                 <fieldset class="list-editing" disabled={sharing.status.blocks_editing()}>
                 { match *active_tab {
-                    Tab::Plan => html! { <PlanView state={state.clone()} on_share={open_sharing} sharing_open={*sharing_open} sharing_attention={matches!(sharing.status.phase, sharing::SharingPhase::Error | sharing::SharingPhase::Conflict)} /> },
+                    Tab::Plan => html! { <PlanView state={state.clone()} on_share={open_sharing} sharing_open={*sharing_open} sharing_status={sharing.status.clone()} /> },
                     Tab::Shop => html! { <ShopView state={state.clone()} /> },
                     Tab::Expiry => html! { <ExpiryView state={state.clone()} /> },
                 } }
